@@ -1,0 +1,264 @@
+use approx::assert_relative_eq;
+use dynibo::{
+    BaseState, Error, ErrorCategory, Frame, JointType, LinkInertial, Robot, RobotModel, Wrench,
+};
+use nalgebra::{Matrix3, Quaternion, UnitQuaternion, Vector3};
+
+const XML: &str = include_str!("data/oracle_mixed.urdf");
+
+#[test]
+fn joint_handles_include_fixed_connections_and_preserve_dof_order() {
+    let model = RobotModel::from_urdf_str(XML).unwrap();
+    let file = RobotModel::from_urdf(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/oracle_mixed.urdf"
+    ))
+    .unwrap();
+    assert!(RobotModel::from_urdf_str("invalid").is_err());
+    assert_eq!(model.model_joint_count(), 4);
+    assert_eq!(model.joint_count(), 3);
+    for i in 0..4 {
+        let id = model.joint_id_at(i).unwrap();
+        let j = model.joint_info(id).unwrap();
+        assert_eq!(model.joint_id(j.name).unwrap(), id);
+        assert_eq!(j.parent, model.link_id_at(i).unwrap());
+        assert_eq!(j.child, model.link_id_at(i + 1).unwrap());
+        assert_eq!(
+            file.joint_info(file.joint_id_at(i).unwrap())
+                .unwrap()
+                .origin,
+            j.origin
+        );
+        assert_eq!(j.dof_index, [Some(0), None, Some(1), Some(2)][i]);
+        if let Some(d) = j.dof_index {
+            assert_eq!(j.name, model.joint_name(d).unwrap());
+            assert_eq!(j.joint_type, model.joint_type(d).unwrap());
+            assert_relative_eq!(j.axis.unwrap().norm(), 1.0);
+        } else {
+            assert_eq!(j.joint_type, JointType::Fixed);
+            assert_eq!(j.axis, None);
+        }
+        assert!(matches!(file.joint_info(id), Err(Error::InvalidJointId)));
+    }
+    assert!(matches!(
+        model.joint_id("missing"),
+        Err(Error::UnknownJoint { .. })
+    ));
+    assert!(matches!(model.joint_id_at(4), Err(Error::InvalidJointId)));
+}
+
+fn calculations(robot: &mut Robot) -> Vec<f64> {
+    let id = robot.link_id("tool").unwrap();
+    let q = [0.17, -0.12, 0.31];
+    let v = [-0.71, 0.11, 0.24];
+    let a = [0.6, -0.4, 0.7];
+    let frame = robot.forward_kinematics(&q, id).unwrap();
+    let mut values = frame.translation.vector.as_slice().to_vec();
+    values.extend_from_slice(frame.rotation.coords.as_slice());
+    let mut jac = [0.; 18];
+    let mut mass = [0.; 9];
+    let mut forces = [0.; 3];
+    let mut acc = [0.; 3];
+    let mut state = robot.state(&q, &v).unwrap();
+    assert_eq!(frame, state.forward_kinematics(id).unwrap());
+    state.jacobian(id, &mut jac).unwrap();
+    state.mass_matrix(&mut mass).unwrap();
+    state.inverse_dynamics(&a, &[], &mut forces).unwrap();
+    state
+        .forward_dynamics(&[1.1, 0.3, -0.7], &[], &mut acc)
+        .unwrap();
+    values.extend(jac);
+    values.extend(mass);
+    values.extend(forces);
+    values.extend(acc);
+    values
+}
+
+#[test]
+fn geometry_and_inertia_commit_matches_rebuilt_urdf_and_isolates_snapshots() {
+    let model = RobotModel::from_urdf_str(XML).unwrap();
+    let mut robot = model.robot();
+    let g = Vector3::new(0.1, 0.7, -8.2);
+    let base = Frame::new(Vector3::x(), Vector3::new(0.1, 0.2, 0.3));
+    robot.set_gravity(g).unwrap();
+    robot.set_base_frame(base).unwrap();
+    let mut fork = robot.fork();
+    let original = calculations(&mut robot);
+    let nominal = model.parameters();
+    let mut candidate = nominal.clone();
+    let joint = model.joint_id("rigid_mount").unwrap();
+    let slider = model.joint_id("slider").unwrap();
+    let link = model.link_id("mounted_link").unwrap();
+    let mut loads = model.load_buffer();
+    loads.set(link, Wrench::zeros()).unwrap();
+    let mut origin = candidate.joint_origin(joint).unwrap();
+    origin.translation.vector.x = 0.38;
+    candidate.set_joint_origin(joint, origin).unwrap();
+    candidate
+        .set_joint_axis(slider, Vector3::new(1.0, -3.0, 2.0))
+        .unwrap();
+    let mut inertia = candidate.link_inertial(link).unwrap();
+    inertia.mass = 1.3;
+    inertia.center_of_mass.z = 0.09;
+    inertia.inertia_at_com = Matrix3::from_diagonal(&Vector3::new(0.15, 0.2, 0.25));
+    candidate.set_link_inertial(link, inertia).unwrap();
+    assert!(matches!(
+        robot.try_update_parameters_in_place(&candidate),
+        Err(Error::SharedModel)
+    ));
+    assert_eq!(original, calculations(&mut robot));
+    robot.update_parameters(&candidate).unwrap();
+    assert_eq!(robot.gravity_vector(), &g);
+    assert_eq!(robot.base_frame(), &base);
+    assert_eq!(robot.joint_info(joint).unwrap().origin, origin);
+    assert_eq!(
+        robot.joint_info(slider).unwrap().axis,
+        candidate.joint_axis(slider).unwrap()
+    );
+    assert_eq!(robot.link_mass(link).unwrap(), inertia.mass);
+    assert_eq!(
+        robot.link_center_of_mass(link).unwrap(),
+        inertia.center_of_mass
+    );
+    assert_eq!(robot.link_inertia(link).unwrap(), inertia.inertia_at_com);
+    robot
+        .gravity(&[0.; 3], loads.as_slice(), &mut [0.; 3])
+        .unwrap();
+    let mut urdf = urdf_rs::read_from_string(XML).unwrap();
+    urdf.joints[1].origin.xyz[0] = 0.38;
+    urdf.joints[2].axis.xyz.0 = [1.0, -3.0, 2.0];
+    let i = &mut urdf.links[2].inertial;
+    i.mass.value = 1.3;
+    i.origin.xyz[2] = 0.09;
+    i.origin.rpy.0 = [0.; 3];
+    i.inertia = urdf_rs::Inertia {
+        ixx: 0.15,
+        iyy: 0.2,
+        izz: 0.25,
+        ..Default::default()
+    };
+    let mut rebuilt = RobotModel::from_urdf_str(&urdf_rs::write_to_string(&urdf).unwrap())
+        .unwrap()
+        .robot();
+    rebuilt.set_gravity(g).unwrap();
+    rebuilt.set_base_frame(base).unwrap();
+    let updated = calculations(&mut robot);
+    assert_ne!(updated, original);
+    assert_relative_eq!(
+        updated.as_slice(),
+        calculations(&mut rebuilt).as_slice(),
+        epsilon = 1e-11
+    );
+    assert_eq!(original, calculations(&mut fork));
+    assert_ne!(model.link_mass(link).unwrap(), inertia.mass);
+    let snapshot = robot.model();
+    candidate.copy_from(&nominal).unwrap();
+    assert!(matches!(
+        robot.try_update_parameters_in_place(&candidate),
+        Err(Error::SharedModel)
+    ));
+    robot.update_parameters(&candidate).unwrap();
+    assert_eq!(snapshot.link_mass(link).unwrap(), 1.3);
+    assert_eq!(original, calculations(&mut robot));
+}
+
+#[test]
+fn invalid_candidates_are_rejected_without_partial_writes() {
+    let m = RobotModel::from_urdf_str(XML).unwrap();
+    let other = RobotModel::from_urdf_str(XML).unwrap();
+    let mut p = m.parameters();
+    let id = m.joint_id("shoulder").unwrap();
+    let link = m.root_link_id();
+    let initial = p.joint_origin(id).unwrap();
+    let other_id = other.joint_id("shoulder").unwrap();
+    assert!(matches!(
+        p.copy_from(&other.parameters()),
+        Err(Error::ParameterModelMismatch)
+    ));
+    assert!(matches!(p.joint_axis(other_id), Err(Error::InvalidJointId)));
+    assert!(matches!(
+        p.link_inertial(other.root_link_id()),
+        Err(Error::InvalidLinkId)
+    ));
+    assert!(matches!(
+        other.robot().update_parameters(&p),
+        Err(Error::ParameterModelMismatch)
+    ));
+    let mut invalid = initial;
+    invalid.rotation = UnitQuaternion::new_unchecked(Quaternion::new(2., 0., 0., 0.));
+    assert!(p.set_joint_origin(id, invalid).is_err());
+    assert!(
+        p.set_joint_origin(id, Frame::translation(f64::NAN, 0., 0.))
+            .is_err()
+    );
+    assert_eq!(p.joint_origin(id).unwrap(), initial);
+    let fixed = m.joint_id("rigid_mount").unwrap();
+    assert!(p.set_joint_axis(fixed, Vector3::x()).is_err());
+    assert!(p.joint_axis(fixed).unwrap().is_none());
+    let axis = p.joint_axis(id).unwrap();
+    for v in [0., 1e-12, f64::NAN, f64::INFINITY] {
+        assert!(p.set_joint_axis(id, Vector3::new(v, 0., 0.)).is_err());
+        assert_eq!(p.joint_axis(id).unwrap(), axis);
+    }
+    p.set_joint_axis(id, Vector3::repeat(f64::MAX)).unwrap();
+    assert_relative_eq!(
+        p.joint_axis(id).unwrap().unwrap().norm(),
+        1.,
+        epsilon = 1e-14
+    );
+    let old = p.link_inertial(link).unwrap();
+    let mut asym = Matrix3::identity();
+    asym[(2, 0)] = 0.5;
+    for bad in [
+        LinkInertial { mass: -1., ..old },
+        LinkInertial {
+            mass: f64::NAN,
+            ..old
+        },
+        LinkInertial {
+            center_of_mass: Vector3::repeat(f64::INFINITY),
+            ..old
+        },
+        LinkInertial {
+            center_of_mass: Vector3::repeat(1e210),
+            ..old
+        },
+        LinkInertial {
+            inertia_at_com: asym,
+            ..old
+        },
+        LinkInertial {
+            inertia_at_com: Matrix3::repeat(f64::NAN),
+            ..old
+        },
+        LinkInertial {
+            inertia_at_com: -Matrix3::identity() * 1e-200,
+            ..old
+        },
+    ] {
+        let err = p.set_link_inertial(link, bad).unwrap_err();
+        assert_eq!(err.category(), ErrorCategory::Model);
+        assert_eq!(p.link_inertial(link).unwrap(), old);
+    }
+    let mut floating = m.floating_robot().unwrap();
+    floating.update_parameters(&p).unwrap();
+    p.set_joint_origin(id, Frame::identity()).unwrap();
+    p.set_link_inertial(link, LinkInertial { mass: 0., ..old })
+        .unwrap();
+    assert!(floating.try_update_parameters_in_place(&p).is_err());
+    assert_eq!(floating.joint_info(id).unwrap().origin, initial);
+    assert_eq!(floating.link_mass(link).unwrap(), old.mass);
+    let mut fixed = m.robot();
+    fixed.update_parameters(&p).unwrap();
+    assert!(fixed.model().floating_robot().is_err());
+    p.copy_from(&m.parameters()).unwrap();
+    floating.try_update_parameters_in_place(&p).unwrap();
+    assert_eq!(floating.joint_info(id).unwrap().axis, axis);
+    floating
+        .mass_matrix(
+            &BaseState::stationary(Frame::identity()).unwrap(),
+            &[0.; 3],
+            &mut [0.; 81],
+        )
+        .unwrap();
+}

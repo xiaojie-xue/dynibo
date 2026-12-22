@@ -11,6 +11,7 @@
 //! - [`RobotState`] / [`FloatingRobotState`] — zero-allocation precomputed kinematic
 //!   snapshots created by [`Robot::state`] / [`FloatingRobot::state`] for reusing
 //!   transforms, poses, and link velocities across multiple queries at the same `(q, qd)`.
+//! - [`ModelParameters`] — reusable candidate geometry and inertias for parameter updates.
 //! - [`LoadBuffer`] — model-scoped reusable external-load storage.
 //!
 //! # Shared Conventions
@@ -59,7 +60,7 @@ pub use base::BaseState;
 pub use error::{Error, ErrorCategory, Result, UrdfError};
 pub use model::JointType;
 pub use robot::{
-    FloatingRobot, FloatingRobotState, IndexedLoad, InverseKinematicsOptions, LinkId, LoadBuffer,
-    Robot, RobotModel, RobotState,
+    FloatingRobot, FloatingRobotState, IndexedLoad, InverseKinematicsOptions, JointId, JointInfo,
+    LinkId, LinkInertial, LoadBuffer, ModelParameters, Robot, RobotModel, RobotState,
 };
 pub use spatial::{Frame, Twist, Wrench};

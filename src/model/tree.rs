@@ -28,6 +28,11 @@ pub(crate) fn load_urdf(path: impl AsRef<Path>) -> Result<Tree> {
     convert_urdf(&urdf)
 }
 
+/// Parses in-memory URDF through the same validation and topology conversion as file loading.
+pub(crate) fn parse_urdf(xml: &str) -> Result<Tree> {
+    convert_urdf(&urdf_rs::read_from_string(xml)?)
+}
+
 /// Converts a URDF translation and roll-pitch-yaw pose to an isometry.
 fn pose_to_frame(pose: &Pose) -> Isometry3<f64> {
     Isometry3::from_parts(
@@ -192,12 +197,6 @@ fn robot_joint(joint: &urdf_rs::Joint) -> Result<Joint> {
 /// Converts one URDF link and its inertial block into a [`Link`].
 fn robot_link(link: &urdf_rs::Link) -> Result<Link> {
     let inertial = &link.inertial;
-    if !inertial.mass.value.is_finite() || inertial.mass.value < 0.0 {
-        return Err(Error::InvalidModel(format!(
-            "link {} mass must be finite and non-negative",
-            link.name
-        )));
-    }
     if !inertial
         .origin
         .xyz
@@ -222,31 +221,8 @@ fn robot_link(link: &urdf_rs::Link) -> Result<Link> {
         inertial.inertia.iyz,
         inertial.inertia.izz,
     );
-    if !inertia_in_inertial_frame
-        .iter()
-        .all(|value| value.is_finite())
-    {
-        return Err(Error::InvalidModel(format!(
-            "link {} inertia must contain only finite values",
-            link.name
-        )));
-    }
-    let inertia_scale = inertia_in_inertial_frame.amax();
-    let scaled_inertia = if inertia_scale == 0.0 {
-        Matrix3::zeros()
-    } else {
-        inertia_in_inertial_frame / inertia_scale
-    };
-    let principal_moments = scaled_inertia.symmetric_eigenvalues();
-    if principal_moments
-        .iter()
-        .any(|value| !value.is_finite() || *value < -64.0 * f64::EPSILON)
-    {
-        return Err(Error::InvalidModel(format!(
-            "link {} inertia must be positive semi-definite",
-            link.name
-        )));
-    }
+    let (scaled_inertia, inertia_scale) =
+        super::LinkDynamics::scaled_inertia(&link.name, inertia_in_inertial_frame)?;
     let inertial_rotation = UnitQuaternion::from_euler_angles(
         inertial.origin.rpy[0],
         inertial.origin.rpy[1],

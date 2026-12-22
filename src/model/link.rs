@@ -17,15 +17,58 @@ pub(crate) struct LinkDynamics {
     pub(crate) spatial_inertia: SpatialInertia,
 }
 
-impl Link {
-    /// Creates a link from its immutable inertial properties.
+impl LinkDynamics {
+    /// Check the tensor at unit scale before rotating it or deriving spatial inertia.
+    pub(crate) fn scaled_inertia(
+        name: impl std::fmt::Display,
+        inertia: Matrix3<f64>,
+    ) -> Result<(Matrix3<f64>, f64)> {
+        if !inertia.iter().all(|x| x.is_finite()) {
+            return Err(Error::InvalidModel(format!(
+                "link {name} inertia must contain only finite values"
+            )));
+        }
+        let scale = inertia.amax();
+        if scale == 0.0 {
+            return Ok((Matrix3::zeros(), 0.0));
+        }
+        let scaled = inertia / scale;
+        let tol = 64.0 * f64::EPSILON;
+        if (scaled - scaled.transpose()).amax() > tol {
+            return Err(Error::InvalidModel(format!(
+                "link {name} inertia must be symmetric"
+            )));
+        }
+        let scaled = (scaled + scaled.transpose()) * 0.5;
+        if scaled
+            .symmetric_eigenvalues()
+            .iter()
+            .any(|x| !x.is_finite() || *x < -tol)
+        {
+            return Err(Error::InvalidModel(format!(
+                "link {name} inertia must be positive semi-definite"
+            )));
+        }
+        Ok((scaled, scale))
+    }
+
+    /// Input inertia is already rotated into link axes and checked for PSD.
     pub(crate) fn new(
-        name: impl Into<String>,
+        name: impl std::fmt::Display,
         mass: f64,
         center_of_mass: Vector3<f64>,
         inertia: Matrix3<f64>,
     ) -> Result<Self> {
-        let name = name.into();
+        if !mass.is_finite() || mass < 0.0 {
+            return Err(Error::InvalidModel(format!(
+                "link {name} mass must be finite and non-negative"
+            )));
+        }
+        if !center_of_mass.iter().all(|x| x.is_finite()) {
+            return Err(Error::InvalidModel(format!(
+                "link {name} inertial origin must contain only finite values"
+            )));
+        }
         let first_moment = mass * center_of_mass;
         // Weight before squaring so small masses can offset large distances.
         let weighted_center = mass.sqrt() * center_of_mass;
@@ -53,14 +96,29 @@ impl Link {
             )));
         }
         Ok(Self {
-            name,
-            dynamics: LinkDynamics {
-                mass,
-                center_of_mass,
-                inertia,
-                spatial_inertia: SpatialInertia::new(mass, first_moment, origin_inertia),
-            },
+            mass,
+            center_of_mass,
+            inertia,
+            spatial_inertia: SpatialInertia::new(mass, first_moment, origin_inertia),
         })
+    }
+}
+
+impl Link {
+    /// Creates a link from its immutable inertial properties.
+    pub(crate) fn new(
+        name: impl Into<String>,
+        mass: f64,
+        center_of_mass: Vector3<f64>,
+        inertia: Matrix3<f64>,
+    ) -> Result<Self> {
+        let name = name.into();
+        let dynamics = LinkDynamics::new(&name, mass, center_of_mass, inertia)?;
+        Ok(Self { name, dynamics })
+    }
+
+    pub(crate) fn set_dynamics(&mut self, dynamics: LinkDynamics) {
+        self.dynamics = dynamics;
     }
 
     /// Returns the link name loaded from the URDF.

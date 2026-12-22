@@ -5,6 +5,17 @@
 //! joints participate in this layout but have no entry in joint input vectors.
 //! Use `Model::joint_dof_indices` to map model joints to those input entries.
 
+/// An opaque joint identifier, including fixed joints.
+///
+/// Unlike a joint DOF index, this handle identifies a connection even when
+/// it has no coordinate. It survives forks and parameter updates within the
+/// same loaded topology. A separate load creates a new scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct JointId {
+    pub(super) model_id: u64,
+    pub(super) index: usize,
+}
+
 /// An opaque, model-scoped identifier for a link.
 ///
 /// A `LinkId` is valid for the robot model from which it was obtained, including

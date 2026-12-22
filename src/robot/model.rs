@@ -1,8 +1,8 @@
 //! Immutable runtime model storage, shared handles, and metadata queries.
 //! URDF parsing and source joint/link descriptions live in crate::model.
 use super::{
-    BaseKind, DEFAULT_GRAVITY, FloatingRobot, LinkId, LoadBuffer, Robot, StateCache, Workspace,
-    generalized_count,
+    BaseKind, DEFAULT_GRAVITY, FloatingRobot, JointId, JointInfo, LinkId, LoadBuffer,
+    ModelParameters, Robot, StateCache, Workspace, generalized_count,
 };
 use crate::{
     Error, Frame, JointType, Result,
@@ -20,7 +20,9 @@ use std::{
 const UNOWNED_MODEL_ID: u64 = 0;
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug)]
+// Parameter updates use Arc::make_mut. Copies retain the topology's ID,
+// so handles keep referring to the same joints and links after a write.
+#[derive(Clone, Debug)]
 pub(super) struct Model {
     pub(super) model_id: u64,
     pub(super) name: String,
@@ -160,10 +162,6 @@ impl Model {
     }
 }
 
-fn load_model(path: impl AsRef<Path>) -> Result<Arc<Model>> {
-    Ok(Arc::new(Model::from_tree(load_urdf(path)?)))
-}
-
 fn validate_floating_model(model: &Model) -> Result<()> {
     let root = model
         .links
@@ -191,8 +189,17 @@ pub struct RobotModel {
 impl RobotModel {
     /// Loads and validates a URDF without allocating a calculation workspace.
     pub fn from_urdf(path: impl AsRef<Path>) -> Result<Self> {
+        Self::from_tree(load_urdf(path)?)
+    }
+
+    /// Parses and validates URDF text, creating a fresh model and handle scope.
+    pub fn from_urdf_str(xml: &str) -> Result<Self> {
+        Self::from_tree(crate::model::parse_urdf(xml)?)
+    }
+
+    fn from_tree(tree: Tree) -> Result<Self> {
         Ok(Self {
-            model: load_model(path)?,
+            model: Arc::new(Model::from_tree(tree)),
         })
     }
 
@@ -278,6 +285,46 @@ macro_rules! model_queries {
             /// Returns the number of non-fixed joints in the model.
             pub fn joint_count(&self) -> usize {
                 self.model.joint_count()
+            }
+
+            /// Returns the number of joints including fixed connections.
+            pub fn model_joint_count(&self) -> usize {
+                self.model.model_joint_count()
+            }
+
+            /// Looks up a fixed or moving joint by URDF name.
+            pub fn joint_id(&self, name: &str) -> Result<JointId> {
+                let index = self
+                    .model
+                    .joints
+                    .iter()
+                    .position(|j| j.name() == name)
+                    .ok_or_else(|| Error::UnknownJoint {
+                        name: name.to_owned(),
+                    })?;
+                self.joint_id_at(index)
+            }
+
+            /// Returns a joint in tree order, including fixed joints.
+            /// The joint at index i connects to link i + 1.
+            pub fn joint_id_at(&self, index: usize) -> Result<JointId> {
+                if index >= self.model_joint_count() {
+                    return Err(Error::InvalidJointId);
+                }
+                Ok(JointId {
+                    model_id: self.model.model_id,
+                    index,
+                })
+            }
+
+            /// Returns topology and current geometry for a joint in this model.
+            pub fn joint_info(&self, joint: JointId) -> Result<JointInfo<'_>> {
+                self.model.joint_info(joint)
+            }
+
+            /// Allocates an independent, editable copy of the current parameters.
+            pub fn parameters(&self) -> ModelParameters {
+                self.model.parameters()
             }
 
             /// Returns the name of the joint at an active-DOF index.

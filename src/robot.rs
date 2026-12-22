@@ -7,6 +7,7 @@ mod dynamics;
 mod kinematics;
 mod loads;
 mod model;
+mod parameters;
 mod state;
 mod topology;
 mod workspace;
@@ -16,8 +17,9 @@ pub use kinematics::InverseKinematicsOptions;
 pub use loads::{IndexedLoad, LoadBuffer};
 use model::Model;
 pub use model::RobotModel;
+pub use parameters::{JointInfo, LinkInertial, ModelParameters};
 pub use state::{FloatingRobotState, RobotState};
-pub use topology::LinkId;
+pub use topology::{JointId, LinkId};
 use workspace::{StateCache, Workspace};
 
 /// Standard Earth gravitational acceleration along the world `-z` axis (m/s²).
