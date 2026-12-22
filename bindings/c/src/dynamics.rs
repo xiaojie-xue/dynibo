@@ -1,6 +1,7 @@
 //! C entry points for generalized forces, inertia, and accelerations.
 use crate::boundary::{
-    DyniboStatus, call, core_error, input_slice, output_slice, reject_output_overlap, required_ref,
+    CResult, DyniboStatus, call, core_error, input_slice, invalid, output_slice,
+    reject_byte_overlap, reject_output_overlap, required_ref,
 };
 use crate::handles::{
     DyniboFloatingRobot, DyniboFloatingWorkspace, DyniboRobot, DyniboWorkspace, fixed_parts,
@@ -254,6 +255,94 @@ pub unsafe extern "C" fn dynibo_floating_forward_dynamics(
         let out = unsafe { output_slice(out, on, "output") }?;
         w.inner
             .forward_dynamics(&b, q, qd, f, ls, out)
+            .map_err(core_error)
+    })
+}
+
+fn validate_regressor_lengths(
+    n: usize,
+    on: usize,
+    joints: usize,
+    rows: usize,
+    columns: usize,
+) -> CResult<()> {
+    if n != joints {
+        return Err(invalid("wrong joint count"));
+    }
+    if rows.checked_mul(columns) != Some(on) || on > isize::MAX as usize / size_of::<f64>() {
+        return Err(invalid("wrong regressor output length"));
+    }
+    Ok(())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dynibo_inverse_dynamics_regressor(
+    r: *const DyniboRobot,
+    w: *mut DyniboWorkspace,
+    q: *const f64,
+    qd: *const f64,
+    qdd: *const f64,
+    n: usize,
+    out: *mut f64,
+    on: usize,
+) -> DyniboStatus {
+    call(|| {
+        let (_, w) = unsafe { fixed_parts(r, w) }?;
+        validate_regressor_lengths(
+            n,
+            on,
+            w.inner.joint_count(),
+            w.inner.generalized_count(),
+            w.inner.inertial_parameter_count(),
+        )?;
+        reject_output_overlap!(out, on; q, n, "q"; qd, n, "qd"; qdd, n, "qdd");
+
+        let q = unsafe { input_slice(q, n, "q") }?;
+        let qd = unsafe { input_slice(qd, n, "qd") }?;
+        let qdd = unsafe { input_slice(qdd, n, "qdd") }?;
+        let out = unsafe { output_slice(out, on, "output") }?;
+        w.inner
+            .inverse_dynamics_regressor(q, qd, qdd, out)
+            .map_err(core_error)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dynibo_floating_inverse_dynamics_regressor(
+    r: *const DyniboFloatingRobot,
+    w: *mut DyniboFloatingWorkspace,
+    b: *const DyniboBaseState,
+    q: *const f64,
+    qd: *const f64,
+    qdd: *const f64,
+    n: usize,
+    out: *mut f64,
+    on: usize,
+) -> DyniboStatus {
+    call(|| {
+        let (_, w) = unsafe { floating_parts(r, w) }?;
+        validate_regressor_lengths(
+            n,
+            on,
+            w.inner.joint_count(),
+            w.inner.generalized_count(),
+            w.inner.inertial_parameter_count(),
+        )?;
+        reject_output_overlap!(out, on; q, n, "q"; qd, n, "qd"; qdd, n, "qdd");
+        reject_byte_overlap(
+            b.cast(),
+            size_of::<DyniboBaseState>(),
+            "base",
+            out.cast(),
+            on * size_of::<f64>(),
+        )?;
+        let base = base_from_c(unsafe { required_ref(b, "base") }?)?;
+        let q = unsafe { input_slice(q, n, "q") }?;
+        let qd = unsafe { input_slice(qd, n, "qd") }?;
+        let qdd = unsafe { input_slice(qdd, n, "qdd") }?;
+        let out = unsafe { output_slice(out, on, "output") }?;
+        w.inner
+            .inverse_dynamics_regressor(&base, q, qd, qdd, out)
             .map_err(core_error)
     })
 }

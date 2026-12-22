@@ -51,6 +51,39 @@ int main(int argc, char **argv) {
     INVALID(dynibo_forward_kinematics(NULL, workspace, q, n, target, &pose));
     CHECK(strlen(dynibo_last_error_message()) > 0);
 
+    {
+        DyniboModelParameters *params = NULL;
+        DyniboJointInfo info;
+        DyniboLinkInertial inertia;
+        size_t joint = 0;
+        double y[200], pi[50], tau[4];
+        CHECK(dynibo_robot_model_joint_count(fixed) == 4);
+        CHECK(dynibo_robot_inertial_parameter_count(fixed) == 50);
+        OK(dynibo_robot_joint_id(fixed, "test_joint_4", &joint));
+        OK(dynibo_joint_info(fixed, workspace, joint, &info));
+        CHECK(info.name_len == strlen("test_joint_4"));
+        CHECK(memcmp(info.name, "test_joint_4", info.name_len) == 0);
+        CHECK(info.child == target && info.dof_index == 3);
+        OK(dynibo_parameters_create(fixed, workspace, &params));
+        OK(dynibo_parameters_link_inertial(params, target, &inertia));
+        inertia.mass += 1;
+        OK(dynibo_parameters_set_link_inertial(params, target, &inertia));
+        OK(dynibo_parameters_inertial_parameters(params, pi, 50));
+        CHECK(pi[10 * target] == inertia.mass);
+        INVALID(dynibo_workspace_update_parameters(foreign_workspace, params));
+        INVALID(dynibo_workspace_try_update_parameters_in_place(workspace, params));
+        OK(dynibo_workspace_update_parameters(workspace, params));
+        OK(dynibo_workspace_try_update_parameters_in_place(workspace, params));
+        OK(dynibo_inverse_dynamics_regressor(fixed, workspace, q, qd, qdd, n, y, 200));
+        OK(dynibo_inverse_dynamics(fixed, workspace, q, qd, qdd, n, NULL, 0, tau, n));
+        for (size_t i = 0; i < n; ++i) {
+            double v = 0;
+            for (size_t j = 0; j < 50; ++j) v += y[j * n + i] * pi[j];
+            CHECK(fabs(v - tau[i]) < 1e-10);
+        }
+        dynibo_parameters_destroy(params);
+    }
+
     DyniboFloatingRobot *floating = NULL, *floating_foreign = NULL;
     DyniboFloatingWorkspace *floating_workspace = NULL, *floating_foreign_workspace = NULL;
     OK(dynibo_floating_robot_from_urdf(argv[1], &floating));
