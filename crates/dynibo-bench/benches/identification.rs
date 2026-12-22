@@ -28,13 +28,38 @@ fn identification(c: &mut Criterion) {
         pose.translation.vector.x += 0.001;
         let mut y = vec![0.; template.inertial_parameter_count() * case.g()];
         group.bench_function("snapshot", |b| b.iter(|| black_box(template.parameters())));
-        group.bench_function("edit", |b| {
+        group.bench_function("edit_origin", |b| {
             b.iter(|| {
                 candidate.copy_from(black_box(&nominal)).unwrap();
                 candidate.set_joint_origin(id, black_box(pose)).unwrap();
                 black_box(&candidate);
             })
         });
+        let link = template.joint_info(id).unwrap().child;
+        let mut inertia = nominal.link_inertial(link).unwrap();
+        inertia.mass += 0.01;
+        group.bench_function("set_link_inertial", |b| {
+            b.iter(|| {
+                candidate
+                    .set_link_inertial(link, black_box(inertia))
+                    .unwrap();
+                black_box(&candidate);
+            })
+        });
+        let mut pi = vec![0.; template.inertial_parameter_count()];
+        group.bench_function("export_model", |b| {
+            b.iter(|| {
+                template.inertial_parameters(black_box(&mut pi)).unwrap();
+                black_box(&pi);
+            })
+        });
+        group.bench_function("export_candidate", |b| {
+            b.iter(|| {
+                candidate.inertial_parameters(black_box(&mut pi)).unwrap();
+                black_box(&pi);
+            })
+        });
+        candidate.copy_from(&nominal).unwrap();
         candidate.set_joint_origin(id, pose).unwrap();
         let samples: Vec<_> = (0..1000)
             .map(|i| {
@@ -70,28 +95,31 @@ fn identification(c: &mut Criterion) {
                         }
                     })
                 });
-                group.bench_function("regressor", |b| {
+                group.finish();
+                let mut group = c.benchmark_group(format!("{}/inverse_dynamics_regressor", model.name));
+                group.bench_function("direct", |b| {
                     b.iter(|| {
                         robot.inverse_dynamics_regressor(
-                            $($base,)? black_box(&case.q), &case.qd, &case.qdd, &mut y,
+                            $(black_box($base),)? black_box(&case.q), black_box(&case.qd),
+                            black_box(&case.qdd), black_box(&mut y),
                         ).unwrap();
                         black_box(&y);
                     })
                 });
-                let mut state = robot.state($($base,)? &case.q, &case.qd).unwrap();
-                group.bench_function("regressor_cached", |b| {
+                let mut state = robot.state($(black_box($base),)? black_box(&case.q), black_box(&case.qd)).unwrap();
+                group.bench_function("cached", |b| {
                     b.iter(|| {
-                        state.inverse_dynamics_regressor(black_box(&case.qdd), &mut y).unwrap();
+                        state.inverse_dynamics_regressor(black_box(&case.qdd), black_box(&mut y)).unwrap();
                         black_box(&y);
                     })
                 });
+                group.finish();
             }};
         }
         match &mut case.robot {
             BenchmarkRobot::Fixed(r) => measure!(r),
             BenchmarkRobot::Floating(r) => measure!(r, &case.base),
         }
-        group.finish();
     }
 }
 criterion_group!(benches, identification);
