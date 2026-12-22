@@ -309,6 +309,8 @@ fn private_parameter_updates_and_regressors_reuse_all_storage() {
         let mut props = candidate.link_inertial(link).unwrap();
         props.mass += 0.1 * i as f64;
         candidate.set_link_inertial(link, props).unwrap();
+        candidate.inertial_parameters(black_box(&mut pi)).unwrap();
+        black_box(&pi);
         fixed.try_update_parameters_in_place(&candidate).unwrap();
         floating.try_update_parameters_in_place(&candidate).unwrap();
         fixed.update_parameters(&candidate).unwrap();

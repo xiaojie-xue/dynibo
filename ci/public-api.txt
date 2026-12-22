@@ -133,6 +133,7 @@ pub struct dynibo::FloatingRobot
 impl dynibo::FloatingRobot
 pub fn dynibo::FloatingRobot::fork(&self) -> Self
 pub fn dynibo::FloatingRobot::from_urdf(impl core::convert::AsRef<std::path::Path>) -> dynibo::Result<Self>
+pub fn dynibo::FloatingRobot::from_urdf_str(&str) -> dynibo::Result<Self>
 pub fn dynibo::FloatingRobot::generalized_count(&self) -> usize
 pub const fn dynibo::FloatingRobot::gravity_vector(&self) -> &nalgebra::base::alias::Vector3<f64>
 pub fn dynibo::FloatingRobot::model(&self) -> dynibo::RobotModel
@@ -359,6 +360,8 @@ impl core::panic::unwind_safe::UnwindSafe for dynibo::LoadBuffer
 pub struct dynibo::ModelParameters
 impl dynibo::ModelParameters
 pub fn dynibo::ModelParameters::copy_from(&mut self, &Self) -> dynibo::Result<()>
+pub fn dynibo::ModelParameters::inertial_parameter_count(&self) -> usize
+pub fn dynibo::ModelParameters::inertial_parameters(&self, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::ModelParameters::joint_axis(&self, dynibo::JointId) -> dynibo::Result<core::option::Option<nalgebra::base::alias::Vector3<f64>>>
 pub fn dynibo::ModelParameters::joint_origin(&self, dynibo::JointId) -> dynibo::Result<dynibo::Frame>
 pub fn dynibo::ModelParameters::link_inertial(&self, dynibo::LinkId) -> dynibo::Result<dynibo::LinkInertial>
@@ -381,6 +384,7 @@ impl dynibo::Robot
 pub const fn dynibo::Robot::base_frame(&self) -> &dynibo::Frame
 pub fn dynibo::Robot::fork(&self) -> Self
 pub fn dynibo::Robot::from_urdf(impl core::convert::AsRef<std::path::Path>) -> dynibo::Result<Self>
+pub fn dynibo::Robot::from_urdf_str(&str) -> dynibo::Result<Self>
 pub fn dynibo::Robot::generalized_count(&self) -> usize
 pub const fn dynibo::Robot::gravity_vector(&self) -> &nalgebra::base::alias::Vector3<f64>
 pub fn dynibo::Robot::model(&self) -> dynibo::RobotModel

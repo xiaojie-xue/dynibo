@@ -90,37 +90,62 @@ impl Model {
     }
 
     pub(super) fn inertial_parameters(&self, output: &mut [f64]) -> Result<()> {
-        self.validate_slice_length(
-            "inertial parameters",
-            output.len(),
-            self.link_count() * INERTIAL_PARAMETERS_PER_LINK,
-        )?;
-        for (link, block) in self
-            .link_dynamics
-            .iter()
-            .zip(output.chunks_exact_mut(INERTIAL_PARAMETERS_PER_LINK))
-        {
-            let inertia = &link.spatial_inertia;
-            let h = inertia.first_moment;
-            let i = &inertia.origin_inertia;
-            block.copy_from_slice(&[
-                inertia.mass,
-                h.x,
-                h.y,
-                h.z,
-                i[(0, 0)],
-                i[(0, 1)],
-                i[(0, 2)],
-                i[(1, 1)],
-                i[(1, 2)],
-                i[(2, 2)],
-            ]);
-        }
-        Ok(())
+        write_inertial_parameters(&self.link_dynamics, output)
     }
 }
 
+fn write_inertial_parameters(links: &[LinkDynamics], output: &mut [f64]) -> Result<()> {
+    let expected = links.len() * INERTIAL_PARAMETERS_PER_LINK;
+    if output.len() != expected {
+        return Err(Error::WrongSliceLength {
+            slice: "inertial parameters",
+            expected,
+            actual: output.len(),
+        });
+    }
+    for (link, block) in links
+        .iter()
+        .zip(output.chunks_exact_mut(INERTIAL_PARAMETERS_PER_LINK))
+    {
+        let inertia = &link.spatial_inertia;
+        let h = inertia.first_moment;
+        let i = &inertia.origin_inertia;
+        block.copy_from_slice(&[
+            inertia.mass,
+            h.x,
+            h.y,
+            h.z,
+            i[(0, 0)],
+            i[(0, 1)],
+            i[(0, 2)],
+            i[(1, 1)],
+            i[(1, 2)],
+            i[(2, 2)],
+        ]);
+    }
+    Ok(())
+}
+
 impl ModelParameters {
+    /// Number of standard inertial parameters, including the root link.
+    pub fn inertial_parameter_count(&self) -> usize {
+        self.links.len() * INERTIAL_PARAMETERS_PER_LINK
+    }
+
+    /// Exports this candidate's standard parameters without updating any robot.
+    ///
+    /// The layout matches [`crate::RobotModel::inertial_parameters`]. If only
+    /// inertias change, reuse the regressor computed for the same motion and
+    /// geometry. A geometry edit requires a new regressor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::WrongSliceLength`] unless the buffer has exactly
+    /// [`Self::inertial_parameter_count`] elements.
+    pub fn inertial_parameters(&self, output: &mut [f64]) -> Result<()> {
+        write_inertial_parameters(&self.links, output)
+    }
+
     /// Copies a complete candidate from the same model scope without allocating.
     pub fn copy_from(&mut self, source: &Self) -> Result<()> {
         if self.model_id != source.model_id {

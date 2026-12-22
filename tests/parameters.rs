@@ -420,3 +420,46 @@ fn floating_geometry_and_inertia_match_rebuilt_urdf_without_changing_fork() {
         .unwrap();
     assert_eq!(evaluate(&mut robot), original);
 }
+
+#[test]
+fn robot_string_constructors_validate_the_base_mode() {
+    use dynibo::FloatingRobot;
+    let fixed = Robot::from_urdf_str(XML).unwrap();
+    let floating = FloatingRobot::from_urdf_str(XML).unwrap();
+    assert_eq!(fixed.joint_count(), floating.joint_count());
+    assert_ne!(fixed.root_link_id(), floating.root_link_id());
+    assert!(Robot::from_urdf_str("invalid").is_err());
+    assert!(FloatingRobot::from_urdf_str("invalid").is_err());
+    let zero_root = include_str!("data/fixed_arm.urdf");
+    assert!(Robot::from_urdf_str(zero_root).is_ok());
+    assert!(FloatingRobot::from_urdf_str(zero_root).is_err());
+}
+
+#[test]
+fn export_uncommitted_inertias_without_touching_the_robot() {
+    let mut robot = Robot::from_urdf_str(XML).unwrap();
+    let mut p = robot.parameters();
+    let link = robot.link_id("link_a").unwrap();
+    let mut inertia = p.link_inertial(link).unwrap();
+    inertia.mass += 0.25;
+    inertia.center_of_mass.z += 0.01;
+    let count = p.inertial_parameter_count();
+    assert_eq!(count, robot.inertial_parameter_count());
+    let mut original = vec![0.; count];
+    robot.inertial_parameters(&mut original).unwrap();
+    let mut candidate = vec![f64::NAN; count];
+    p.set_link_inertial(link, inertia).unwrap();
+    assert!(matches!(
+        p.inertial_parameters(&mut candidate[1..]),
+        Err(Error::WrongSliceLength { .. })
+    ));
+    assert!(candidate.iter().all(|v| v.is_nan()));
+    p.inertial_parameters(&mut candidate).unwrap();
+    assert_ne!(candidate, original);
+    let mut observed = vec![0.; count];
+    robot.inertial_parameters(&mut observed).unwrap();
+    assert_eq!(observed, original);
+    robot.try_update_parameters_in_place(&p).unwrap();
+    robot.inertial_parameters(&mut observed).unwrap();
+    assert_eq!(observed, candidate);
+}
