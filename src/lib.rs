@@ -12,6 +12,7 @@
 //!   snapshots created by [`Robot::state`] / [`FloatingRobot::state`] for reusing
 //!   transforms, poses, and link velocities across multiple queries at the same `(q, qd)`.
 //! - [`ModelParameters`] — reusable candidate geometry and inertias for parameter updates.
+//! - [`Robot::inverse_dynamics_regressor`] — analytical matrix mapping link parameters to forces.
 //! - [`LoadBuffer`] — model-scoped reusable external-load storage.
 //!
 //! # Shared Conventions
@@ -60,7 +61,8 @@ pub use base::BaseState;
 pub use error::{Error, ErrorCategory, Result, UrdfError};
 pub use model::JointType;
 pub use robot::{
-    FloatingRobot, FloatingRobotState, IndexedLoad, InverseKinematicsOptions, JointId, JointInfo,
-    LinkId, LinkInertial, LoadBuffer, ModelParameters, Robot, RobotModel, RobotState,
+    FloatingRobot, FloatingRobotState, INERTIAL_PARAMETERS_PER_LINK, IndexedLoad,
+    InverseKinematicsOptions, JointId, JointInfo, LinkId, LinkInertial, LoadBuffer,
+    ModelParameters, Robot, RobotModel, RobotState,
 };
 pub use spatial::{Frame, Twist, Wrench};

@@ -1,8 +1,8 @@
 //! Immutable runtime model storage, shared handles, and metadata queries.
 //! URDF parsing and source joint/link descriptions live in crate::model.
 use super::{
-    BaseKind, DEFAULT_GRAVITY, FloatingRobot, JointId, JointInfo, LinkId, LoadBuffer,
-    ModelParameters, Robot, StateCache, Workspace, generalized_count,
+    BaseKind, DEFAULT_GRAVITY, FloatingRobot, INERTIAL_PARAMETERS_PER_LINK, JointId, JointInfo,
+    LinkId, LoadBuffer, ModelParameters, Robot, StateCache, Workspace, generalized_count,
 };
 use crate::{
     Error, Frame, JointType, Result,
@@ -198,6 +198,11 @@ impl RobotModel {
     }
 
     fn from_tree(tree: Tree) -> Result<Self> {
+        // Keep inertial_parameter_count infallible for all model handles.
+        tree.links
+            .len()
+            .checked_mul(INERTIAL_PARAMETERS_PER_LINK)
+            .ok_or_else(|| Error::InvalidModel("inertial parameter count overflow".into()))?;
         Ok(Self {
             model: Arc::new(Model::from_tree(tree)),
         })
@@ -325,6 +330,21 @@ macro_rules! model_queries {
             /// Allocates an independent, editable copy of the current parameters.
             pub fn parameters(&self) -> ModelParameters {
                 self.model.parameters()
+            }
+
+            /// Number of standard parameters, ten per link including the root.
+            pub fn inertial_parameter_count(&self) -> usize {
+                self.link_count() * INERTIAL_PARAMETERS_PER_LINK
+            }
+
+            /// Writes exactly [`Self::inertial_parameter_count`] parameters in link order.
+            ///
+            /// Each block is `[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]`.
+            /// h is mass times the center of mass. I is the inertia **about the
+            /// link origin** in link axes, with signed tensor entries. This order
+            /// matches the columns of [`Robot::inverse_dynamics_regressor`].
+            pub fn inertial_parameters(&self, output: &mut [f64]) -> Result<()> {
+                self.model.inertial_parameters(output)
             }
 
             /// Returns the name of the joint at an active-DOF index.

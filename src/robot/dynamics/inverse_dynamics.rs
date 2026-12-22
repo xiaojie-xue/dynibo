@@ -11,6 +11,50 @@ use super::super::{
 };
 use super::write_world_wrench;
 
+/// Inertia-independent part of one outward Newton–Euler step. Both inverse
+/// dynamics and its regressor use classical acceleration at the link origin.
+// Keep this step inside the joint loop even when both base modes are linked.
+#[inline(always)]
+pub(super) fn propagate_motion(
+    joint: &crate::model::JointKinematics,
+    transform: &Frame,
+    parent_omega: Vector3<f64>,
+    parent_alpha: Vector3<f64>,
+    parent_acceleration: Vector3<f64>,
+    velocity: f64,
+    acceleration_value: f64,
+) -> (Vector3<f64>, Vector3<f64>, Vector3<f64>) {
+    // Reuse one stack-local matrix for the three rotations below.
+    let rotation_inverse = transform.rotation.inverse().to_rotation_matrix();
+    let translation = transform.translation.vector;
+    let axis = joint.axis.as_ref();
+    let rotated_omega = rotation_inverse * parent_omega;
+    let rotated_alpha = rotation_inverse * parent_alpha;
+    let translated_acceleration = rotation_inverse
+        * (parent_acceleration
+            + parent_alpha.cross(&translation)
+            + parent_omega.cross(&parent_omega.cross(&translation)));
+    match joint.joint_type {
+        JointType::Revolute => {
+            let alpha =
+                rotated_alpha + acceleration_value * axis + rotated_omega.cross(&(velocity * axis));
+            (
+                rotated_omega + velocity * axis,
+                alpha,
+                translated_acceleration,
+            )
+        }
+        JointType::Prismatic => (
+            rotated_omega,
+            rotated_alpha,
+            translated_acceleration
+                + acceleration_value * axis
+                + 2.0 * velocity * rotated_omega.cross(axis),
+        ),
+        JointType::Fixed => (rotated_omega, rotated_alpha, translated_acceleration),
+    }
+}
+
 /// Link-local Newton–Euler intermediates, initialized in the outward pass.
 struct DynamicsScratch<'a> {
     parent_from_child: &'a [Frame],
@@ -462,36 +506,15 @@ impl Model {
             let velocity = self.joint_value(qd, joint_index);
             let acceleration_value = self.joint_value(qdd, joint_index);
             let transform = scratch.parent_from_child[joint_index];
-            // Reuse one stack-local matrix for the three rotations below.
-            let rotation_inverse = transform.rotation.inverse().to_rotation_matrix();
-            let translation = transform.translation.vector;
-            let axis = joint.axis.as_ref();
-            let rotated_omega = rotation_inverse * parent_omega;
-            let rotated_alpha = rotation_inverse * parent_alpha;
-            let translated_acceleration = rotation_inverse
-                * (parent_acceleration
-                    + parent_alpha.cross(&translation)
-                    + parent_omega.cross(&parent_omega.cross(&translation)));
-            let (omega, alpha, acceleration) = match joint.joint_type {
-                JointType::Revolute => {
-                    let alpha = rotated_alpha
-                        + acceleration_value * axis
-                        + rotated_omega.cross(&(velocity * axis));
-                    (
-                        rotated_omega + velocity * axis,
-                        alpha,
-                        translated_acceleration,
-                    )
-                }
-                JointType::Prismatic => (
-                    rotated_omega,
-                    rotated_alpha,
-                    translated_acceleration
-                        + acceleration_value * axis
-                        + 2.0 * velocity * rotated_omega.cross(axis),
-                ),
-                JointType::Fixed => (rotated_omega, rotated_alpha, translated_acceleration),
-            };
+            let (omega, alpha, acceleration) = propagate_motion(
+                &joint,
+                &transform,
+                parent_omega,
+                parent_alpha,
+                parent_acceleration,
+                velocity,
+                acceleration_value,
+            );
             scratch.angular_velocities[joint_index] = omega;
             scratch.angular_accelerations[joint_index] = alpha;
             scratch.origin_accelerations[joint_index] = acceleration;

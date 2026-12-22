@@ -10,6 +10,9 @@ use crate::{
 
 use super::{FloatingRobot, JointId, LinkId, Model, Robot, topology::child_link_index};
 
+/// Width of a link block in the standard inertial parameter vector and regressor.
+pub const INERTIAL_PARAMETERS_PER_LINK: usize = 10;
+
 /// A joint in the model tree, including fixed connections.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct JointInfo<'a> {
@@ -30,6 +33,9 @@ pub struct JointInfo<'a> {
 }
 
 /// Physical input for a single link, expressed in link axes.
+///
+/// The tensor here is about the **center of mass**. The standard parameters
+/// exported by [`crate::RobotModel::inertial_parameters`] use the link origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinkInertial {
     /// Mass in kg.
@@ -81,6 +87,36 @@ impl Model {
             joints: self.joint_kinematics.clone(),
             links: self.link_dynamics.clone(),
         }
+    }
+
+    pub(super) fn inertial_parameters(&self, output: &mut [f64]) -> Result<()> {
+        self.validate_slice_length(
+            "inertial parameters",
+            output.len(),
+            self.link_count() * INERTIAL_PARAMETERS_PER_LINK,
+        )?;
+        for (link, block) in self
+            .link_dynamics
+            .iter()
+            .zip(output.chunks_exact_mut(INERTIAL_PARAMETERS_PER_LINK))
+        {
+            let inertia = &link.spatial_inertia;
+            let h = inertia.first_moment;
+            let i = &inertia.origin_inertia;
+            block.copy_from_slice(&[
+                inertia.mass,
+                h.x,
+                h.y,
+                h.z,
+                i[(0, 0)],
+                i[(0, 1)],
+                i[(0, 2)],
+                i[(1, 1)],
+                i[(1, 2)],
+                i[(2, 2)],
+            ]);
+        }
+        Ok(())
     }
 }
 

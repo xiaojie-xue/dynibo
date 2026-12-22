@@ -360,6 +360,17 @@ impl<'a, B: BaseKind> StateView<'a, B> {
         )
     }
 
+    fn inverse_dynamics_regressor(&mut self, qdd: &[f64], output: &mut [f64]) -> Result<()> {
+        self.model.inverse_dynamics_regressor::<B>(
+            BaseMotion::from_state(&self.base),
+            self.world_gravity,
+            super::dynamics::RegressorInput::Cached(self.cache),
+            qdd,
+            self.workspace,
+            output,
+        )
+    }
+
     fn inverse_dynamics(
         &mut self,
         qdd: &[f64],
@@ -524,6 +535,17 @@ macro_rules! impl_state_methods {
             /// Writes velocity-product generalized forces `C(q, qd) * qd` using cached transforms.
             pub fn velocity_product_forces(&mut self, output: &mut [f64]) -> Result<()> {
                 self.inner.velocity_product_forces(output)
+            }
+
+            /// Writes the column-major inverse dynamics regressor using cached
+            /// transforms and velocities. See [`Robot::inverse_dynamics_regressor`]
+            /// and [`FloatingRobot::inverse_dynamics_regressor`] for the layout.
+            pub fn inverse_dynamics_regressor(
+                &mut self,
+                qdd: &[f64],
+                output: &mut [f64],
+            ) -> Result<()> {
+                self.inner.inverse_dynamics_regressor(qdd, output)
             }
 
             /// Writes Newton-Euler generalized forces using cached transforms.

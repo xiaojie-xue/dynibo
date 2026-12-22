@@ -17,7 +17,7 @@ pub use kinematics::InverseKinematicsOptions;
 pub use loads::{IndexedLoad, LoadBuffer};
 use model::Model;
 pub use model::RobotModel;
-pub use parameters::{JointInfo, LinkInertial, ModelParameters};
+pub use parameters::{INERTIAL_PARAMETERS_PER_LINK, JointInfo, LinkInertial, ModelParameters};
 pub use state::{FloatingRobotState, RobotState};
 pub use topology::{JointId, LinkId};
 use workspace::{StateCache, Workspace};
