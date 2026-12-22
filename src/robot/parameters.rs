@@ -105,7 +105,7 @@ fn write_inertial_parameters(links: &[LinkDynamics], output: &mut [f64]) -> Resu
     }
     for (link, block) in links
         .iter()
-        .zip(output.chunks_exact_mut(INERTIAL_PARAMETERS_PER_LINK))
+        .zip(output.chunks_mut(INERTIAL_PARAMETERS_PER_LINK))
     {
         let inertia = &link.spatial_inertia;
         let h = inertia.first_moment;

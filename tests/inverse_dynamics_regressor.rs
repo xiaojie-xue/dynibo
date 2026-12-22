@@ -305,6 +305,8 @@ fn rigid_prefix_and_pure_moments_are_projected_only_onto_relevant_rows() {
     fixed.try_update_parameters_in_place(&p).unwrap();
     let mut floating = fixed.model().floating_robot().unwrap();
     let mut y = [f64::NAN; 30];
+    let rows = floating.generalized_count();
+    let block_len = rows * INERTIAL_PARAMETERS_PER_LINK;
     let mut yf = [f64::NAN; 7 * 30];
     let (q, v, a) = ([0.1], [-0.2], [0.7]);
     let base = moving_base();
@@ -319,13 +321,17 @@ fn rigid_prefix_and_pure_moments_are_projected_only_onto_relevant_rows() {
         floating
             .inverse_dynamics_regressor(&base, &q, &v, &a, &mut yf)
             .unwrap();
-        for block in yf.chunks_exact(70) {
-            let moments = &block[4 * 7..];
+        for block in yf.chunks_exact(block_len) {
+            let moments = &block[4 * rows..];
             assert!(moments.iter().any(|x| x.abs() > 1e-6));
-            for col in moments.chunks_exact(7) {
+            for col in moments.chunks_exact(rows) {
                 assert_eq!(&col[3..], &[0.; 4]);
             }
         }
-        assert!(yf[..140].chunks_exact(7).all(|col| col[6] == 0.));
+        assert!(
+            yf[..2 * block_len]
+                .chunks_exact(rows)
+                .all(|col| col[6] == 0.)
+        );
     }
 }
