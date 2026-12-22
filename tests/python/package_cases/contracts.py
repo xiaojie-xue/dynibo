@@ -31,6 +31,7 @@ class BindingContractTests(unittest.TestCase):
                     "gravity": (q,),
                     "velocity_product_forces": (q, qd),
                     "inverse_dynamics": (q, qd, qdd),
+                    "inverse_dynamics_regressor": (q, qd, qdd),
                     "forward_dynamics": (q, qd, forces),
                 }
                 if robot_type is dynibo.Robot:
@@ -106,6 +107,7 @@ class BindingContractTests(unittest.TestCase):
                     "gravity": (q,),
                     "velocity_product_forces": (q, qd),
                     "inverse_dynamics": (q, qd, qdd),
+                    "inverse_dynamics_regressor": (q, qd, qdd),
                     "forward_dynamics": (q, qd, forces),
                 }
                 if robot_type is dynibo.Robot:
@@ -209,6 +211,7 @@ class BindingContractTests(unittest.TestCase):
                             "gravity": (q,),
                             "velocity_product_forces": (q, qd),
                             "inverse_dynamics": (q, qd, qdd),
+                            "inverse_dynamics_regressor": (q, qd, qdd),
                             "forward_dynamics": (q, qd, forces),
                         }
                         if robot_type is dynibo.Robot:

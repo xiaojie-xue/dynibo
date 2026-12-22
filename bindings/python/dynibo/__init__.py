@@ -1,22 +1,27 @@
 """Python interface to the dynibo robot kinematics and dynamics library."""
 
-from importlib.metadata import PackageNotFoundError, version as distribution_version
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as distribution_version
 
 from ._dynibo import (
     BaseState,
     DyniboError,
     FloatingRobot,
     IkOptions,
+    JointId,
+    JointInfo,
+    LinkInertial,
     Load,
     LoadBuffer,
     ModelError,
+    ModelParameters,
     PanicError,
     Pose,
     Robot,
     SolverError,
     Twist,
-    __version__ as _native_version,
 )
+from ._dynibo import __version__ as _native_version
 
 
 class LinkId(int):
@@ -52,14 +57,18 @@ class LinkId(int):
 __all__ = [
     "BaseState",
     "DyniboError",
+    "FloatingRobot",
     "IkOptions",
+    "JointId",
+    "JointInfo",
     "LinkId",
+    "LinkInertial",
     "Load",
     "LoadBuffer",
     "ModelError",
+    "ModelParameters",
     "PanicError",
     "Pose",
-    "FloatingRobot",
     "Robot",
     "SolverError",
     "Twist",

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from os import PathLike
 from types import TracebackType
-from typing import Sequence
+from typing import Literal, Sequence
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -265,6 +265,58 @@ class IkOptions:
     def max_step_norm(self) -> float:
         """Maximum Euclidean norm of a single joint update."""
 
+class JointId:
+    """Model-scoped handle returned by joint_id or joint_id_at."""
+    @property
+    def index(self) -> int:
+        """Tree index including fixed joints, distinct from a DOF index."""
+
+class JointInfo:
+    """Current joint geometry and topology captured at query time."""
+    @property
+    def name(self) -> str: ...
+    @property
+    def joint_type(self) -> Literal["fixed", "prismatic", "revolute"]: ...
+    @property
+    def parent(self) -> LinkId: ...
+    @property
+    def child(self) -> LinkId: ...
+    @property
+    def dof_index(self) -> int | None:
+        """Index in q, or None for a fixed joint."""
+    @property
+    def origin(self) -> Pose: ...
+    @property
+    def axis(self) -> tuple[float, float, float] | None: ...
+
+class LinkInertial:
+    """Mass in kg, COM in metres and 3 x 3 inertia about the COM in link axes."""
+    def __init__(self, mass: float, center_of_mass: Sequence[float],
+                 inertia_at_com: Sequence[Sequence[float]]) -> None: ...
+    @property
+    def mass(self) -> float: ...
+    @property
+    def center_of_mass(self) -> tuple[float, float, float]: ...
+    @property
+    def inertia_at_com(self) -> tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]: ...
+
+class ModelParameters:
+    """Editable snapshot from robot.parameters(). Edits are absolute."""
+    def copy_from(self, source: ModelParameters) -> None:
+        """Restore a candidate of the same model without allocating native arrays."""
+    def joint_origin(self, joint: JointId) -> Pose: ...
+    def set_joint_origin(self, joint: JointId, origin: Pose) -> None: ...
+    def joint_axis(self, joint: JointId) -> tuple[float, float, float] | None: ...
+    def set_joint_axis(self, joint: JointId, axis: Sequence[float]) -> None:
+        """Set and normalize a moving joint's axis."""
+    def link_inertial(self, link: LinkId) -> LinkInertial: ...
+    def set_link_inertial(self, link: LinkId, inertial: LinkInertial) -> None:
+        """Validate and replace a link's mass, COM and tensor together."""
+    @property
+    def inertial_parameter_count(self) -> int: ...
+    def inertial_parameters(self, out: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+        """Export this candidate's standard vector without applying it."""
+
 class Robot:
     """Fixed-base robot model with an owned, reusable native workspace.
 
@@ -288,6 +340,48 @@ class Robot:
         Raises:
             ModelError: If the URDF cannot be read, parsed, or validated.
         """
+
+    @classmethod
+    def from_urdf_str(cls, xml: str) -> Robot:
+        """Load a model from URDF XML text."""
+
+    @property
+    def model_joint_count(self) -> int:
+        """Number of connections, including fixed joints."""
+
+    def joint_id(self, name: str) -> JointId:
+        """Look up a joint by URDF name."""
+
+    def joint_id_at(self, index: int) -> JointId:
+        """Return joint i, which connects to link i+1."""
+
+    def joint_info(self, joint: JointId) -> JointInfo:
+        """Read current geometry and topology."""
+
+    def parameters(self) -> ModelParameters:
+        """Make an independent editable snapshot."""
+
+    def update_parameters(self, parameters: ModelParameters) -> None:
+        """Apply validated parameters, detaching from any forks if necessary."""
+
+    def try_update_parameters_in_place(self, parameters: ModelParameters) -> None:
+        """Apply parameters or raise ValueError if the snapshot is still shared."""
+
+    @property
+    def inertial_parameter_count(self) -> int:
+        """Ten times link_count, including the root."""
+
+    def inertial_parameters(self, out: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+        """Write [m,hx,hy,hz,Ixx,Ixy,Ixz,Iyy,Iyz,Izz] about each link origin."""
+
+    def inverse_dynamics_regressor(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]:
+        """Flat column-major G x inertial_parameter_count matrix without external loads."""
 
     def fork(self) -> Robot:
         """Create an independent robot sharing the immutable model with fresh storage.
@@ -601,6 +695,49 @@ class FloatingRobot:
         Raises:
             ModelError: If the URDF cannot be read, parsed, or validated.
         """
+
+    @classmethod
+    def from_urdf_str(cls, xml: str) -> FloatingRobot:
+        """Load a model from URDF XML text."""
+
+    @property
+    def model_joint_count(self) -> int:
+        """Number of connections, including fixed joints."""
+
+    def joint_id(self, name: str) -> JointId:
+        """Look up a joint by URDF name."""
+
+    def joint_id_at(self, index: int) -> JointId:
+        """Return joint i, which connects to link i+1."""
+
+    def joint_info(self, joint: JointId) -> JointInfo:
+        """Read current geometry and topology."""
+
+    def parameters(self) -> ModelParameters:
+        """Make an independent editable snapshot."""
+
+    def update_parameters(self, parameters: ModelParameters) -> None:
+        """Apply validated parameters, detaching from any forks if necessary."""
+
+    def try_update_parameters_in_place(self, parameters: ModelParameters) -> None:
+        """Apply parameters or raise ValueError if the snapshot is still shared."""
+
+    @property
+    def inertial_parameter_count(self) -> int:
+        """Ten times link_count, including the root."""
+
+    def inertial_parameters(self, out: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+        """Write [m,hx,hy,hz,Ixx,Ixy,Ixz,Iyy,Iyz,Izz] about each link origin."""
+
+    def inverse_dynamics_regressor(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]:
+        """Flat column-major G x inertial_parameter_count matrix without external loads."""
 
     def fork(self) -> FloatingRobot:
         """Create an independent floating robot sharing the immutable model.
