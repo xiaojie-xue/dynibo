@@ -44,6 +44,9 @@ the numeric parameters. `model_joint_count()` and `joint_id_at(i)` include fixed
 connections. Use `joint_info(id)?.dof_index` to find the corresponding entry in
 `q`. A fixed joint has no entry. Changing its origin still moves its entire subtree.
 
+Use `Robot::from_urdf_str` or `FloatingRobot::from_urdf_str` to build a calculation
+instance directly from a string.
+
 The following example uses the fixed flange mount in the bundled Franka model.
 
 ```rust
@@ -59,13 +62,13 @@ fn evaluate(xml: &str, q: &[f64], qd: &[f64], qdd: &[f64]) -> dynibo::Result<()>
 
     let mut pi = vec![0.0; robot.inertial_parameter_count()];
     let mut y = vec![0.0; robot.generalized_count() * pi.len()];
+    nominal.inertial_parameters(&mut pi)?;
     for dx in [0.0, 0.001] {
         trial.copy_from(&nominal)?;
         let mut origin = trial.joint_origin(mount)?;
         origin.translation.vector.x += dx;
         trial.set_joint_origin(mount, origin)?;
         robot.try_update_parameters_in_place(&trial)?;
-        robot.inertial_parameters(&mut pi)?;
         robot.inverse_dynamics_regressor(q, qd, qdd, &mut y)?;
     }
     Ok(())
@@ -87,6 +90,11 @@ columns. Each link in `link_id_at` order contributes
 times center of mass. I is about the link origin. When editing a link, supply
 `LinkInertial::inertia_at_com` about the **center of mass** in link axes.
 A change in inertias alone requires a new pi but allows reuse of Y.
+
+To compare candidate inertias, allocate `trial.inertial_parameter_count()`
+elements once, then call `trial.inertial_parameters(&mut pi)?` and evaluate
+`Y * pi` without changing the robot. If a joint origin or axis changes,
+apply the candidate and recompute Y first.
 
 Fixed roots have ten zero columns. For floating robots, pass `&base` before
 `q`. The first six rows give world torque and force at the root origin.

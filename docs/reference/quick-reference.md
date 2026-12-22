@@ -35,7 +35,23 @@ If you are migrating code from Pinocchio, note these convention differences:
 | Floating-base representation | Explicit `BaseState` argument; `q` has length `J`; generalized base coords are world-frame `[ang, lin]` | Free-flyer joint inside `q` (`7 + J`, `[xyz, xyzw]`) and `v` (`6 + J`, local-frame `[lin, ang]`) |
 | External wrench sign | **Resisting** wrench in link-local frame (`+` in RNEA, `-` in ABA) | Applied external force `fext` (`-` in RNEA, `+` in ABA) |
 | Branched-tree joint order | **Breadth-first** from root | **Depth-first** from root |
+| Standard inertial parameters per body | `[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]` | `[m, hx, hy, hz, Ixx, Ixy, Iyy, Ixz, Iyz, Izz]` |
 | Calculation storage | Owned per `Robot` / `FloatingRobot` (`state()` snapshot in Rust; explicit workspace in C) | Separate `Model` and `Data` objects |
+
+Before comparing libraries, align frames, the root and the treatment of fixed
+joints. Swap zero-based entries 6 and 7 in each ten-element block and the
+corresponding regressor columns.
+
+## Identification (Rust only)
+
+- `model_joint_count()` includes fixed connections. Use `joint_info(id)?.dof_index`
+  to locate active coordinates.
+- `parameters()` creates a candidate. Use `update_parameters` to detach a shared
+  model before calling `try_update_parameters_in_place` in a loop.
+- `inverse_dynamics_regressor` writes column-major Y with shape `G × (10 * link_count())`.
+  `inertial_parameters` exports pi in link order, including the root. Unloaded
+  generalized forces equal `Y * pi`. For unchanged geometry and motion conditions,
+  reuse Y and export pi directly from `ModelParameters`.
 
 ## Mathematical symbol mapping
 

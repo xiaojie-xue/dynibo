@@ -147,6 +147,10 @@ impl ModelParameters {
     }
 
     /// Copies a complete candidate from the same model scope without allocating.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ParameterModelMismatch`] for independently loaded models.
     pub fn copy_from(&mut self, source: &Self) -> Result<()> {
         if self.model_id != source.model_id {
             return Err(Error::ParameterModelMismatch);
@@ -171,11 +175,21 @@ impl ModelParameters {
     }
 
     /// Returns the parent-from-joint transform, including for fixed joints.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidJointId`] for a joint from another model load.
     pub fn joint_origin(&self, id: JointId) -> Result<Frame> {
         Ok(self.joints[self.joint_index(id)?].origin)
     }
 
     /// Replaces the zero-position transform. Requires finite translation and a unit quaternion.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidJointId`] for a foreign joint or [`Error::InvalidModel`]
+    /// for non-finite data or a squared quaternion norm differing from one by
+    /// more than `1e-12`. Accepted norm drift above `4 * f64::EPSILON` is corrected.
     pub fn set_joint_origin(&mut self, id: JointId, mut origin: Frame) -> Result<()> {
         let index = self.joint_index(id)?;
         let norm_sq = origin.rotation.coords.norm_squared();
@@ -197,11 +211,20 @@ impl ModelParameters {
     }
 
     /// Returns the normalized axis in joint coordinates, or None for a fixed joint.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidJointId`] for a joint from another model load.
     pub fn joint_axis(&self, id: JointId) -> Result<Option<Vector3<f64>>> {
         Ok(axis(&self.joints[self.joint_index(id)?]))
     }
 
     /// Sets a moving joint's axis, normalizing it using the URDF loader's norm threshold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidJointId`] for a foreign joint or [`Error::InvalidModel`]
+    /// for a fixed joint, non-finite components or a norm at most `1e-12`.
     pub fn set_joint_axis(&mut self, id: JointId, value: Vector3<f64>) -> Result<()> {
         let index = self.joint_index(id)?;
         let joint = &mut self.joints[index];
@@ -217,6 +240,10 @@ impl ModelParameters {
     }
 
     /// Reads this candidate's mass, center of mass and inertia about that center.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidLinkId`] for a link from another model load.
     pub fn link_inertial(&self, id: LinkId) -> Result<LinkInertial> {
         let d = &self.links[self.link_index(id)?];
         Ok(LinkInertial {
@@ -231,6 +258,11 @@ impl ModelParameters {
     /// Requires finite data, nonnegative mass, a symmetric positive semidefinite
     /// tensor and finite derived quantities. Floating roots need positive mass at
     /// commit. As for URDF loading, triangle inequalities are not imposed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidLinkId`] for a foreign link or [`Error::InvalidModel`]
+    /// if validation fails. The previous entry remains intact.
     pub fn set_link_inertial(&mut self, id: LinkId, value: LinkInertial) -> Result<()> {
         let index = self.link_index(id)?;
         let mut inertia = value.inertia_at_com;
@@ -291,14 +323,22 @@ macro_rules! parameter_updates {
             /// If shared, copies the model once, leaving older model handles and forks
             /// unchanged. Link and joint IDs, load buffers, base settings and workspace
             /// remain valid. Call outside an allocation-sensitive loop to detach first.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::ParameterModelMismatch`] for a different model load or
+            /// [`Error::InvalidModel`] for a nonpositive floating root mass.
             pub fn update_parameters(&mut self, parameters: &ModelParameters) -> Result<()> {
                 parameters.commit(&mut self.model, $floating, false)
             }
 
             /// Applies parameters without copying the model or allocating on success.
             ///
-            /// Returns [`Error::SharedModel`] if a fork or model handle still
-            /// shares the current snapshot. On error the model is unchanged.
+            /// # Errors
+            ///
+            /// Returns the errors of [`Self::update_parameters`] or [`Error::SharedModel`]
+            /// if a fork or model handle still shares this snapshot. On error the
+            /// model is unchanged.
             pub fn try_update_parameters_in_place(
                 &mut self,
                 parameters: &ModelParameters,

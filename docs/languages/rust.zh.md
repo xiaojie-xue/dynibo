@@ -42,6 +42,8 @@ Rust 接口可用 `RobotModel::from_urdf_str` 读取 URDF 字符串并编辑数�
 `joint_info(id)?.dof_index` 查找对应的关节向量下标。固定关节没有下标，但修改其原点
 会移动它所连接的整个子树。
 
+也可以调用 `Robot::from_urdf_str` 或 `FloatingRobot::from_urdf_str` 直接从字符串构建计算实例。
+
 下面使用随仓库提供的 Franka 模型，调整法兰的固定安装位置。
 
 ```rust
@@ -57,13 +59,13 @@ fn evaluate(xml: &str, q: &[f64], qd: &[f64], qdd: &[f64]) -> dynibo::Result<()>
 
     let mut pi = vec![0.0; robot.inertial_parameter_count()];
     let mut y = vec![0.0; robot.generalized_count() * pi.len()];
+    nominal.inertial_parameters(&mut pi)?;
     for dx in [0.0, 0.001] {
         trial.copy_from(&nominal)?;
         let mut origin = trial.joint_origin(mount)?;
         origin.translation.vector.x += dx;
         trial.set_joint_origin(mount, origin)?;
         robot.try_update_parameters_in_place(&trial)?;
-        robot.inertial_parameters(&mut pi)?;
         robot.inverse_dynamics_regressor(q, qd, qdd, &mut y)?;
     }
     Ok(())
@@ -81,6 +83,10 @@ fn evaluate(xml: &str, q: &[f64], qd: &[f64], qdd: &[f64]) -> dynibo::Result<()>
 `[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]`。一阶矩 h 为质量乘以质心坐标，
 I 是关于连杆原点的惯量。编辑模型时 `LinkInertial::inertia_at_com` 需要填写关于
 **质心**、以连杆坐标轴表达的惯量。只改变惯性参数时，更新 pi 即可复用 Y。
+
+若只比较不同的质量、质心和惯量，可在预分配好 `trial.inertial_parameter_count()` 个
+元素后，使用 `trial.inertial_parameters(&mut pi)?` 直接导出候选参数并计算 `Y * pi`。
+此过程不会改变机器人。若修改了关节原点或轴向，需要先提交参数再重算 Y。
 
 固定基座的根连杆对应十个零列。浮动基座调用时在 `q` 前传入 `&base`，前六行依次为
 根原点处的世界系力矩和力。两种状态快照都支持

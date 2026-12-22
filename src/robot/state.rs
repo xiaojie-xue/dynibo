@@ -540,6 +540,10 @@ macro_rules! impl_state_methods {
             /// Writes the column-major inverse dynamics regressor using cached
             /// transforms and velocities. See [`Robot::inverse_dynamics_regressor`]
             /// and [`FloatingRobot::inverse_dynamics_regressor`] for the layout.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error for invalid accelerations, output length or non-finite results.
             pub fn inverse_dynamics_regressor(
                 &mut self,
                 qdd: &[f64],

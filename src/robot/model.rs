@@ -193,6 +193,10 @@ impl RobotModel {
     }
 
     /// Parses and validates URDF text, creating a fresh model and handle scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if parsing or model validation fails.
     pub fn from_urdf_str(xml: &str) -> Result<Self> {
         Self::from_tree(crate::model::parse_urdf(xml)?)
     }
@@ -298,6 +302,10 @@ macro_rules! model_queries {
             }
 
             /// Looks up a fixed or moving joint by URDF name.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::UnknownJoint`] if the name is absent.
             pub fn joint_id(&self, name: &str) -> Result<JointId> {
                 let index = self
                     .model
@@ -312,6 +320,10 @@ macro_rules! model_queries {
 
             /// Returns a joint in tree order, including fixed joints.
             /// The joint at index i connects to link i + 1.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::InvalidJointId`] if `index >= self.model_joint_count()`.
             pub fn joint_id_at(&self, index: usize) -> Result<JointId> {
                 if index >= self.model_joint_count() {
                     return Err(Error::InvalidJointId);
@@ -323,6 +335,10 @@ macro_rules! model_queries {
             }
 
             /// Returns topology and current geometry for a joint in this model.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::InvalidJointId`] for a joint from another model load.
             pub fn joint_info(&self, joint: JointId) -> Result<JointInfo<'_>> {
                 self.model.joint_info(joint)
             }
@@ -343,6 +359,11 @@ macro_rules! model_queries {
             /// h is mass times the center of mass. I is the inertia **about the
             /// link origin** in link axes, with signed tensor entries. This order
             /// matches the columns of [`Robot::inverse_dynamics_regressor`].
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::WrongSliceLength`] if the output length differs from
+            /// [`Self::inertial_parameter_count`].
             pub fn inertial_parameters(&self, output: &mut [f64]) -> Result<()> {
                 self.model.inertial_parameters(output)
             }
