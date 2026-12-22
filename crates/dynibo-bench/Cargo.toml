@@ -24,3 +24,7 @@ harness = false
 name = "pinocchio"
 harness = false
 required-features = ["pinocchio-bench"]
+
+[[bench]]
+name = "identification"
+harness = false
