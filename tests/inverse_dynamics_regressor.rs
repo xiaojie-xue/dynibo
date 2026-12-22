@@ -290,3 +290,42 @@ fn simple_revolute_and_prismatic_columns_have_the_expected_units_and_signs() {
     expected[20] = 9.80665 - 1.;
     assert_relative_eq!(y.as_slice(), expected.as_slice(), epsilon = 1e-14);
 }
+
+#[test]
+fn rigid_prefix_and_pure_moments_are_projected_only_onto_relevant_rows() {
+    // The fixed mount has no active ancestor. In floating mode its moments
+    // still reach the root, even though the slider cannot observe them.
+    let mut fixed =
+        dynibo::Robot::from_urdf_str(include_str!("data/fixed_mount_slider.urdf")).unwrap();
+    let mut p = fixed.parameters();
+    let root = fixed.root_link_id();
+    let mut inertia = p.link_inertial(root).unwrap();
+    inertia.mass = 1.0;
+    p.set_link_inertial(root, inertia).unwrap();
+    fixed.try_update_parameters_in_place(&p).unwrap();
+    let mut floating = fixed.model().floating_robot().unwrap();
+    let mut y = [f64::NAN; 30];
+    let mut yf = [f64::NAN; 7 * 30];
+    let (q, v, a) = ([0.1], [-0.2], [0.7]);
+    let base = moving_base();
+    for _ in 0..2 {
+        // Other computations reuse the same scratch paths.
+        let target = fixed.link_id("slider").unwrap();
+        fixed.forward_kinematics(&q, target).unwrap();
+        fixed
+            .inverse_dynamics_regressor(&q, &v, &a, &mut y)
+            .unwrap();
+        assert!(y[..20].iter().all(|&x| x == 0.));
+        floating
+            .inverse_dynamics_regressor(&base, &q, &v, &a, &mut yf)
+            .unwrap();
+        for block in yf.chunks_exact(70) {
+            let moments = &block[4 * 7..];
+            assert!(moments.iter().any(|x| x.abs() > 1e-6));
+            for col in moments.chunks_exact(7) {
+                assert_eq!(&col[3..], &[0.; 4]);
+            }
+        }
+        assert!(yf[..140].chunks_exact(7).all(|col| col[6] == 0.));
+    }
+}
