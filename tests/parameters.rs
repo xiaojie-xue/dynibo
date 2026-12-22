@@ -163,6 +163,54 @@ fn geometry_and_inertia_commit_matches_rebuilt_urdf_and_isolates_snapshots() {
 }
 
 #[test]
+fn foreign_handles_cannot_read_or_overwrite_the_same_slots() {
+    // Identical XML guarantees the foreign handles point at valid indices.
+    let model = RobotModel::from_urdf_str(XML).unwrap();
+    let other = RobotModel::from_urdf_str(XML).unwrap();
+    let joint = model.joint_id("shoulder").unwrap();
+    let foreign = other.joint_id("shoulder").unwrap();
+    let root = model.root_link_id();
+    let mut candidate = model.parameters();
+    let origin = candidate.joint_origin(joint).unwrap();
+    let axis = candidate.joint_axis(joint).unwrap();
+    let inertial = candidate.link_inertial(root).unwrap();
+
+    assert!(matches!(
+        candidate.joint_origin(foreign),
+        Err(Error::InvalidJointId)
+    ));
+    assert!(matches!(
+        candidate.joint_axis(foreign),
+        Err(Error::InvalidJointId)
+    ));
+    assert!(matches!(
+        candidate.set_joint_origin(foreign, Frame::identity()),
+        Err(Error::InvalidJointId)
+    ));
+    assert!(matches!(
+        candidate.set_joint_axis(foreign, Vector3::x()),
+        Err(Error::InvalidJointId)
+    ));
+    assert!(matches!(
+        candidate.link_inertial(other.root_link_id()),
+        Err(Error::InvalidLinkId)
+    ));
+    assert!(matches!(
+        candidate.set_link_inertial(
+            other.root_link_id(),
+            LinkInertial {
+                mass: 2.0,
+                ..inertial
+            }
+        ),
+        Err(Error::InvalidLinkId)
+    ));
+    assert_eq!(candidate.joint_origin(joint).unwrap(), origin);
+    assert_eq!(candidate.joint_axis(joint).unwrap(), axis);
+    assert_eq!(candidate.link_inertial(root).unwrap(), inertial);
+}
+
+#[test]
 fn invalid_candidates_are_rejected_without_partial_writes() {
     let m = RobotModel::from_urdf_str(XML).unwrap();
     let other = RobotModel::from_urdf_str(XML).unwrap();
@@ -170,15 +218,9 @@ fn invalid_candidates_are_rejected_without_partial_writes() {
     let id = m.joint_id("shoulder").unwrap();
     let link = m.root_link_id();
     let initial = p.joint_origin(id).unwrap();
-    let other_id = other.joint_id("shoulder").unwrap();
     assert!(matches!(
         p.copy_from(&other.parameters()),
         Err(Error::ParameterModelMismatch)
-    ));
-    assert!(matches!(p.joint_axis(other_id), Err(Error::InvalidJointId)));
-    assert!(matches!(
-        p.link_inertial(other.root_link_id()),
-        Err(Error::InvalidLinkId)
     ));
     assert!(matches!(
         other.robot().update_parameters(&p),
