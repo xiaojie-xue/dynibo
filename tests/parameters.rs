@@ -329,3 +329,94 @@ fn roundoff_asymmetry_is_averaged_before_deriving_origin_inertia() {
     assert_eq!(pi[6], expected); // Ixz precedes Iyy in Dynibo.
     assert_eq!(pi[7], 1.0);
 }
+
+#[test]
+fn floating_geometry_and_inertia_match_rebuilt_urdf_without_changing_fork() {
+    use dynibo::{FloatingRobot, Twist};
+    let base = BaseState::new(
+        Frame::new(Vector3::x(), Vector3::new(0.1, 0.2, 0.3)),
+        Twist::new(Vector3::new(0.7, 0.5, -0.2), Vector3::y()),
+        Twist::new(Vector3::z(), Vector3::new(-0.2, 0.3, 0.6)),
+    )
+    .unwrap();
+    let evaluate = |robot: &mut FloatingRobot| {
+        let tool = robot.link_id("tool").unwrap();
+        let mut state = robot
+            .state(&base, &[0.4, -0.1, 0.9], &[-0.2, 0.13, 0.4])
+            .unwrap();
+        let pose = state.forward_kinematics(tool).unwrap();
+        let mut values = pose.translation.vector.as_slice().to_vec();
+        values.extend_from_slice(pose.rotation.coords.as_slice());
+        let mut jac = [0.; 54];
+        let mut mass = [0.; 81];
+        let mut tau = [0.; 9];
+        let mut acc = [0.; 9];
+        state.jacobian(tool, &mut jac).unwrap();
+        state.mass_matrix(&mut mass).unwrap();
+        state
+            .inverse_dynamics(&[0.3, -0.4, 0.7], &[], &mut tau)
+            .unwrap();
+        state.forward_dynamics(&[0.25; 9], &[], &mut acc).unwrap();
+        values.extend(jac);
+        values.extend(mass);
+        values.extend(tau);
+        values.extend(acc);
+        values
+    };
+    let model = RobotModel::from_urdf_str(XML).unwrap();
+    let mut robot = model.floating_robot().unwrap();
+    let mut fork = robot.fork();
+    let original = evaluate(&mut robot);
+    let shoulder = model.joint_id("shoulder").unwrap();
+    let link = model.link_id("link_a").unwrap();
+    let mut candidate = model.parameters();
+    let mut origin = candidate.joint_origin(shoulder).unwrap();
+    origin.rotation = UnitQuaternion::from_euler_angles(-0.3, 0.2, 0.1);
+    candidate.set_joint_origin(shoulder, origin).unwrap();
+    candidate
+        .set_joint_axis(shoulder, Vector3::new(-1., 2., 3.))
+        .unwrap();
+    let mut inertia = candidate.link_inertial(link).unwrap();
+    inertia.mass = 2.3;
+    inertia.center_of_mass.x = 0.17;
+    inertia.inertia_at_com =
+        Matrix3::new(0.1, -0.003, 0.002, -0.003, 0.11, 0.001, 0.002, 0.001, 0.12);
+    candidate.set_link_inertial(link, inertia).unwrap();
+    assert!(matches!(
+        robot.try_update_parameters_in_place(&candidate),
+        Err(Error::SharedModel)
+    ));
+    robot.update_parameters(&candidate).unwrap();
+
+    let mut urdf = urdf_rs::read_from_string(XML).unwrap();
+    urdf.joints[0].origin.rpy.0 = [-0.3, 0.2, 0.1];
+    urdf.joints[0].axis.xyz.0 = [-1., 2., 3.];
+    let i = &mut urdf.links[1].inertial;
+    i.origin.rpy.0 = [0.; 3];
+    i.origin.xyz[0] = 0.17;
+    i.mass.value = 2.3;
+    i.inertia = urdf_rs::Inertia {
+        ixx: 0.1,
+        ixy: -0.003,
+        ixz: 0.002,
+        iyy: 0.11,
+        iyz: 0.001,
+        izz: 0.12,
+    };
+    let mut rebuilt = RobotModel::from_urdf_str(&urdf_rs::write_to_string(&urdf).unwrap())
+        .unwrap()
+        .floating_robot()
+        .unwrap();
+    let updated = evaluate(&mut robot);
+    assert_ne!(updated, original);
+    assert_relative_eq!(
+        updated.as_slice(),
+        evaluate(&mut rebuilt).as_slice(),
+        epsilon = 1e-11
+    );
+    assert_eq!(evaluate(&mut fork), original);
+    robot
+        .try_update_parameters_in_place(&model.parameters())
+        .unwrap();
+    assert_eq!(evaluate(&mut robot), original);
+}
