@@ -176,6 +176,12 @@ fn validate_floating_model(model: &Model) -> Result<()> {
     Ok(())
 }
 
+fn checked_inertial_parameter_count(links: usize) -> Result<usize> {
+    links
+        .checked_mul(INERTIAL_PARAMETERS_PER_LINK)
+        .ok_or_else(|| Error::InvalidModel("inertial parameter count overflow".into()))
+}
+
 /// Immutable, shared robot topology and inertial data without calculation storage.
 ///
 /// Cloning this handle shares the model and its [`crate::LinkId`] scope. Use
@@ -202,12 +208,8 @@ impl RobotModel {
     }
 
     fn from_tree(tree: Tree) -> Result<Self> {
-        // Keep inertial_parameter_count infallible for all model handles.
-        tree.links
-            .len()
-            .checked_mul(INERTIAL_PARAMETERS_PER_LINK)
-            .ok_or_else(|| Error::InvalidModel("inertial parameter count overflow".into()))?;
-        Ok(Self {
+        // Validate once so inertial_parameter_count stays infallible on all handles.
+        checked_inertial_parameter_count(tree.links.len()).map(|_| Self {
             model: Arc::new(Model::from_tree(tree)),
         })
     }
@@ -459,3 +461,22 @@ macro_rules! model_queries {
 model_queries!(RobotModel);
 model_queries!(Robot);
 model_queries!(FloatingRobot);
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inertial_parameter_count_checks_the_platform_size_limit() {
+        let max_links = usize::MAX / INERTIAL_PARAMETERS_PER_LINK;
+        assert_eq!(
+            checked_inertial_parameter_count(max_links).unwrap(),
+            max_links * INERTIAL_PARAMETERS_PER_LINK
+        );
+        assert!(matches!(
+            checked_inertial_parameter_count(max_links + 1),
+            Err(Error::InvalidModel(_))
+        ));
+    }
+}

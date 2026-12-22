@@ -134,6 +134,14 @@ impl WrenchBlock {
 }
 
 impl Model {
+    fn validate_regressor_output(&self, rows: usize, actual: usize) -> Result<()> {
+        let cols = self.link_count() * INERTIAL_PARAMETERS_PER_LINK;
+        let len = rows.checked_mul(cols).ok_or(Error::NumericalFailure {
+            operation: "regressor dimensions",
+        })?;
+        self.validate_slice_length("inverse dynamics regressor output", actual, len)
+    }
+
     pub(in crate::robot) fn inverse_dynamics_regressor<B: BaseKind>(
         &self,
         base: BaseMotion<'_>,
@@ -144,11 +152,7 @@ impl Model {
         output: &mut [f64],
     ) -> Result<()> {
         let rows = generalized_count::<B>(self);
-        let cols = self.link_count() * INERTIAL_PARAMETERS_PER_LINK;
-        let len = rows.checked_mul(cols).ok_or(Error::NumericalFailure {
-            operation: "regressor dimensions",
-        })?;
-        self.validate_slice_length("inverse dynamics regressor output", output.len(), len)?;
+        self.validate_regressor_output(rows, output.len())?;
         self.validate_slice("qdd", qdd)?;
         let (frames, qd) = match input {
             RegressorInput::Direct { q, qd } => {
@@ -253,5 +257,73 @@ impl Model {
             }
         }
         Self::validate_numerical_result("inverse dynamics regressor", output.iter())
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    const MIXED: &str = include_str!("../../../tests/data/oracle_mixed.urdf");
+
+    #[test]
+    fn regressor_dimensions_reject_overflow_before_comparing_buffer_lengths() {
+        let robot = Robot::from_urdf_str(MIXED).unwrap();
+        let cols = robot.inertial_parameter_count();
+        let max_rows = usize::MAX / cols;
+        robot
+            .model
+            .validate_regressor_output(max_rows, max_rows * cols)
+            .unwrap();
+        assert!(matches!(
+            robot.model.validate_regressor_output(max_rows + 1, 0),
+            Err(Error::NumericalFailure {
+                operation: "regressor dimensions"
+            })
+        ));
+    }
+
+    #[test]
+    fn truncated_transform_workspace_leaves_output_untouched() {
+        let mut robot = Robot::from_urdf_str(MIXED).unwrap();
+        let mut output = vec![1.0; robot.generalized_count() * robot.inertial_parameter_count()];
+        let expected = robot.model_joint_count();
+        let last = robot.workspace.frames.pop().unwrap();
+        let q = [0.0; 3];
+        assert!(matches!(
+            robot.inverse_dynamics_regressor(&q, &q, &q, &mut output),
+            Err(Error::WrongSliceLength {
+                slice: "transform workspace",
+                expected: n,
+                actual,
+            }) if n == expected && actual == expected - 1
+        ));
+        assert!(output.iter().all(|&v| v == 1.0));
+        robot.workspace.frames.push(last);
+        robot
+            .inverse_dynamics_regressor(&q, &q, &q, &mut output)
+            .unwrap();
+        assert!(
+            output[..q.len() * INERTIAL_PARAMETERS_PER_LINK]
+                .iter()
+                .all(|&v| v == 0.0)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "fixed joint has no DOF")]
+    fn corrupted_dof_map_cannot_project_a_fixed_mount_onto_an_active_row() {
+        let mut robot = Robot::from_urdf_str(MIXED).unwrap();
+        let mount = robot.joint_id("rigid_mount").unwrap();
+        assert_eq!(robot.joint_info(mount).unwrap().dof_index, None);
+        let mut output = vec![0.0; robot.generalized_count() * robot.inertial_parameter_count()];
+        // Only an internal topology bug can assign an active row to a fixed joint.
+        Arc::get_mut(&mut robot.model).unwrap().joint_dof_indices[mount.index] = Some(0);
+        let q = [0.0; 3];
+        robot
+            .inverse_dynamics_regressor(&q, &q, &q, &mut output)
+            .unwrap();
     }
 }
