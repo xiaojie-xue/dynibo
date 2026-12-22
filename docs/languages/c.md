@@ -84,6 +84,42 @@ dynibo_floating_robot_destroy(robot);
 Floating `generalized_count` is `joint_count + 6`; generalized outputs begin
 with world-frame angular then linear base components.
 
+## Parameter updates and inverse dynamics regression
+
+For either base type, unloaded generalized forces satisfy `tau = Y * pi`.
+The column-major regressor has shape `G x P`, with `P = 10 * link_count`.
+Each link including the root contributes
+`[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]` in link order.
+Here `h` is mass times the center of mass and `I` is about the link origin.
+Supply inertia about the center of mass when editing a link.
+Reuse `Y` for inertia-only changes at the same motion sample. Recompute it
+when joint geometry, gravity or motion changes.
+
+Use `dynibo_robot_from_urdf_str` to load XML text. This function applies an
+edited candidate to one workspace. Other workspaces keep their values.
+The caller supplies storage for `G * P` doubles in `y`.
+
+```c
+DyniboStatus apply_and_regress(const DyniboRobot *r, DyniboWorkspace *w,
+                               const DyniboModelParameters *candidate,
+                               const double *q, const double *qd, const double *qdd,
+                               double *y, size_t y_len) {
+    DyniboStatus status = dynibo_workspace_update_parameters(w, candidate);
+    if (status != DYNIBO_STATUS_OK) return status;
+    return dynibo_inverse_dynamics_regressor(
+        r, w, q, qd, qdd, dynibo_robot_joint_count(r), y, y_len);
+}
+```
+
+Copy current values with `dynibo_parameters_create(r, w, &candidate)` and
+release them with `dynibo_parameters_destroy(candidate)`. After the first
+update use `dynibo_workspace_try_update_parameters_in_place`. Export current
+or candidate values with `dynibo_workspace_inertial_parameters` or
+`dynibo_parameters_inertial_parameters`. For floating robots pass the base as
+argument three to `dynibo_floating_inverse_dynamics_regressor`. Zero-based
+joint indices include fixed joints, whose `DyniboJointInfo.dof_index` is
+`(size_t)-1`.
+
 ## ABI and version checks
 
 The header defines `DYNIBO_VERSION_MAJOR`, `DYNIBO_VERSION_MINOR`, and

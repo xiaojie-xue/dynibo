@@ -44,6 +44,13 @@ python examples/python/franka.py
 An alternative URDF and target link can be supplied with `URDF --target LINK`.
 The sample joint states expect seven non-fixed joints.
 
+[`python/identification.py`](python/identification.py) reuses a Franka regressor
+for three mass candidates and checks each prediction against inverse dynamics.
+
+```bash
+python examples/python/identification.py
+```
+
 ## C++
 
 [`cpp/franka.cpp`](cpp/franka.cpp) uses the RAII C++ wrapper, whose `Robot`

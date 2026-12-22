@@ -21,11 +21,11 @@ different numerical API.
 | Floating mass/dynamics | `FloatingRobot` methods with `base` | `FloatingRobot` methods with `base` | `FloatingRobot` methods with `base` | `dynibo_floating_mass_matrix`, `dynibo_floating_inverse_dynamics`, `dynibo_floating_forward_dynamics` |
 | Fixed/floating workspace | Owned by typed robot | Owned by typed robot | Owned by typed robot | `DyniboWorkspace` / `DyniboFloatingWorkspace` |
 | Configure gravity | `set_gravity` / `gravity_vector` | `set_gravity` / `gravity_vector` | `set_gravity` / `gravity_vector` | `dynibo_[floating_]workspace_set_gravity` / `dynibo_[floating_]workspace_gravity` |
-| Parse URDF text | `RobotModel::from_urdf_str`, `Robot::from_urdf_str`, `FloatingRobot::from_urdf_str` | — | — | — |
-| Inspect all joints including fixed | `model_joint_count`, `joint_id`, `joint_id_at`, `joint_info` | — | — | — |
-| Edit and apply parameters | `parameters`, `update_parameters`, `try_update_parameters_in_place` | — | — | — |
-| Export model or candidate inertias | `inertial_parameter_count`, `inertial_parameters` | — | — | — |
-| Inverse dynamics regressor | `inverse_dynamics_regressor` on robots and state snapshots | — | — | — |
+| Parse URDF text | `RobotModel::from_urdf_str`, `Robot::from_urdf_str`, `FloatingRobot::from_urdf_str` | `from_urdf_str` | `from_urdf_str` | `dynibo_[floating_]robot_from_urdf_str` |
+| Inspect all joints including fixed | `model_joint_count`, `joint_id`, `joint_id_at`, `joint_info` | `model_joint_count`, `joint_id`, `joint_id_at`, `joint_info` | `model_joint_count`, `joint_id`, `joint_id_at`, `joint_info` | `dynibo_[floating_]robot_model_joint_count`, `dynibo_[floating_]robot_joint_id`, `dynibo_[floating_]joint_info` |
+| Edit and apply parameters | `parameters`, `update_parameters`, `try_update_parameters_in_place` | `parameters`, `update_parameters`, `try_update_parameters_in_place` | `parameters`, `update_parameters`, `try_update_parameters_in_place` | `dynibo_[floating_]parameters_create`, `dynibo_[floating_]workspace_update_parameters`, `dynibo_[floating_]workspace_try_update_parameters_in_place` |
+| Export model or candidate inertias | `inertial_parameter_count`, `inertial_parameters` | `inertial_parameter_count`, `inertial_parameters` | `inertial_parameters`, `inertial_parameters_into` | `dynibo_[floating_]workspace_inertial_parameters`, `dynibo_parameters_inertial_parameters` |
+| Inverse dynamics regressor | `inverse_dynamics_regressor` on robots and state snapshots | `inverse_dynamics_regressor` | `inverse_dynamics_regressor`, `inverse_dynamics_regressor_into` | `dynibo_[floating_]inverse_dynamics_regressor` |
 | State snapshot | `Robot::state` / `FloatingRobot::state` | — | — | — |
 | Matrix output | Caller buffer | Flat NumPy array or reusable `out=` | Flat `std::vector` or reusable `*_into` | Caller buffer |
 | Errors | `Result<T>` | Exceptions | `dynibo::Error` | `DyniboStatus` |
@@ -38,8 +38,8 @@ different numerical API.
 | Spatial motion | `Twist` | `Twist` | `DyniboTwist` | `DyniboTwist` |
 | External load | `IndexedLoad` | `Load` | `DyniboLoad` | `DyniboLoad` |
 | IK options | `InverseKinematicsOptions` | `IkOptions` | `DyniboIkOptions` | `DyniboIkOptions` |
-| Joint handle and metadata | `JointId`, `JointInfo` | — | — | — |
-| Candidate parameters and link inertia | `ModelParameters`, `LinkInertial` | — | — | — |
+| Joint handle and metadata | `JointId`, `JointInfo` | `JointId`, `JointInfo` | `dynibo::JointId`, `dynibo::JointInfo` | `size_t`, `DyniboJointInfo` |
+| Candidate parameters and link inertia | `ModelParameters`, `LinkInertial` | `ModelParameters`, `LinkInertial` | `dynibo::ModelParameters`, `DyniboLinkInertial` | `DyniboModelParameters`, `DyniboLinkInertial` |
 | Link identifier | `LinkId` | `LinkId` (`int` subclass) | `dynibo::LinkId` | `size_t` |
 
 The C++ wrapper deliberately reuses ABI-compatible C value structs while

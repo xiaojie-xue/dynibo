@@ -65,4 +65,38 @@ with FloatingRobot.from_urdf("robot.urdf") as robot:
 NumPy 数组索引，又能拒绝跨模型误用；传入普通 `int` 仍兼容，但会触发 `DeprecationWarning`。
 软件包内置 PEP 561 类型存根（`py.typed` 与 `__init__.pyi`）。
 
+## 参数更新与逆动力学回归矩阵
+
+固定基座与浮动基座均可计算无外载荷的广义力 `τ = Y π`。回归矩阵按列存储，
+大小为 `G × P`，其中 `P = 10 × 连杆数`。每个连杆（含根连杆）依次占用
+`[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]`。这里的 `h` 为质量乘以质心坐标，
+`I` 为相对连杆原点的惯量。编辑连杆惯性时请传入相对质心的惯量。
+仅调整惯性时可复用同一运动样本的 `Y`。更新关节原点、轴、重力或运动状态后需重新计算。
+
+下面的固定基座示例使用已加载的 `robot` 和一组关节状态。浮动基座在 `q` 前传入 `base`。
+`robot.model_joint_count` 包含固定关节，`robot.joint_info(joint).dof_index`
+对固定关节返回 `None`。也可用 `Robot.from_urdf_str(xml)` 从字符串加载。
+
+```python
+import numpy as np
+from dynibo import LinkInertial
+
+g, p = robot.generalized_count, robot.inertial_parameter_count
+buf = np.empty(g * p)
+y = robot.inverse_dynamics_regressor(q, qd, qdd, out=buf).reshape((g, p), order="F")
+candidate = robot.parameters()
+link = robot.link_id_at(robot.link_count - 1)
+old = candidate.link_inertial(link)
+candidate.set_link_inertial(link, LinkInertial(
+    old.mass + 0.05, old.center_of_mass, old.inertia_at_com
+))
+predicted = y @ candidate.inertial_parameters()
+robot.update_parameters(candidate)
+np.testing.assert_allclose(predicted, robot.inverse_dynamics(q, qd, qdd), atol=1e-10)
+```
+
+候选参数与原模型独立。可用 `candidate.copy_from(saved)` 恢复同一模型的候选值。
+与 `fork()` 共享模型时，首次调用 `update_parameters` 会分离当前实例。
+独占后可调用 `try_update_parameters_in_place`。不同加载实例的参数不可混用。
+
 [打开 Python API 参考](../reference/python.md){ .md-button }

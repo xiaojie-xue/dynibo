@@ -49,6 +49,40 @@ column-major order; use the `*_into` overloads (such as `jacobian_into`,
 `forward_kinematics_all_into`) to write into preallocated, exactly sized output
 buffers without allocating. See [Frames and Spatial Vectors](../user-guide/frames-and-spatial-vectors.md).
 
+## Parameter updates and inverse dynamics regression
+
+For either base type, unloaded generalized forces satisfy `tau = Y * pi`.
+The column-major regressor has shape `G x P`, with `P = 10 * link_count`.
+Each link including the root contributes
+`[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]` in link order.
+Here `h` is mass times the center of mass and `I` is about the link origin.
+Supply inertia about the center of mass when editing a link.
+Reuse `Y` for inertia-only changes at the same motion sample. Recompute it
+when joint geometry, gravity or motion changes.
+
+`robot.parameters()` returns a move-only `dynibo::ModelParameters`.
+Call `update_parameters` once to detach the workspace from the underlying
+model. The following assumes a loaded robot and a motion sample. Pass
+`base` before `q` on floating robots.
+
+```cpp
+auto candidate = robot.parameters();
+robot.update_parameters(candidate);
+const auto link = robot.link_id_at(robot.link_count() - 1);
+auto inertia = candidate.link_inertial(link);
+inertia.mass += 0.05;
+candidate.set_link_inertial(link, inertia);
+robot.try_update_parameters_in_place(candidate);
+std::vector<double> pi(robot.inertial_parameter_count());
+std::vector<double> y(robot.generalized_count() * pi.size());
+robot.inertial_parameters_into(pi);
+robot.inverse_dynamics_regressor_into(q, qd, qdd, y);
+```
+
+Both robot classes accept XML via `from_urdf_str(xml)`. Iterate through
+`model_joint_count()` using `joint_id_at(i)`. For a fixed joint, both
+`joint_info(id).axis` and `dof_index` are `std::nullopt`.
+
 ## Native interoperation
 
 `native_handle()` and `workspace_handle()` are escape hatches for calling the C

@@ -72,4 +72,43 @@ subclass) that rejects cross-model use while still indexing NumPy arrays.
 Passing a plain `int` remains accepted with a `DeprecationWarning`. The package
 ships PEP 561 type stubs (`py.typed` and `__init__.pyi`).
 
+## Parameter updates and inverse dynamics regression
+
+For either base type, unloaded generalized forces satisfy `tau = Y * pi`.
+The column-major regressor has shape `G x P`, with `P = 10 * link_count`.
+Each link including the root contributes
+`[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]` in link order.
+Here `h` is mass times the center of mass and `I` is about the link origin.
+Supply inertia about the center of mass when editing a link.
+Reuse `Y` for inertia-only changes at the same motion sample. Recompute it
+when joint geometry, gravity or motion changes.
+
+The example assumes a loaded fixed-base robot and one motion sample. For a
+floating robot pass `base` before `q`. Use `Robot.from_urdf_str(xml)` for XML
+text. `robot.model_joint_count` includes fixed joints, whose
+`robot.joint_info(joint).dof_index` is `None`.
+
+```python
+import numpy as np
+from dynibo import LinkInertial
+
+g, p = robot.generalized_count, robot.inertial_parameter_count
+buf = np.empty(g * p)
+y = robot.inverse_dynamics_regressor(q, qd, qdd, out=buf).reshape((g, p), order="F")
+candidate = robot.parameters()
+link = robot.link_id_at(robot.link_count - 1)
+old = candidate.link_inertial(link)
+candidate.set_link_inertial(link, LinkInertial(
+    old.mass + 0.05, old.center_of_mass, old.inertia_at_com
+))
+predicted = y @ candidate.inertial_parameters()
+robot.update_parameters(candidate)
+np.testing.assert_allclose(predicted, robot.inverse_dynamics(q, qd, qdd), atol=1e-10)
+```
+
+Candidates are independent. Restore one with `candidate.copy_from(saved)`.
+The first `update_parameters` detaches the instance from any forks. Use
+`try_update_parameters_in_place` once exclusive. A separate URDF load creates
+a new scope and rejects the original candidate.
+
 [Open the Python API reference](../reference/python.md){ .md-button }

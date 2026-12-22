@@ -46,6 +46,36 @@ try {
 `inverse_dynamics_into`、`forward_dynamics_into`、`forward_kinematics_all_into`）
 写入尺寸精确匹配的预分配缓冲区，详见[参考系与空间向量](../user-guide/frames-and-spatial-vectors.md)。
 
+## 参数更新与逆动力学回归矩阵
+
+固定基座与浮动基座均可计算无外载荷的广义力 `τ = Y π`。回归矩阵按列存储，
+大小为 `G × P`，其中 `P = 10 × 连杆数`。每个连杆（含根连杆）依次占用
+`[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]`。这里的 `h` 为质量乘以质心坐标，
+`I` 为相对连杆原点的惯量。编辑连杆惯性时请传入相对质心的惯量。
+仅调整惯性时可复用同一运动样本的 `Y`。更新关节原点、轴、重力或运动状态后需重新计算。
+
+`robot.parameters()` 返回只能移动的 `dynibo::ModelParameters`。先调用
+`update_parameters` 让工作区与底层模型分离，随后可原地提交。以下示例假定
+`robot`、`q`、`qd`、`qdd` 已就绪，浮动基座需在 `q` 前传入 `base`。
+
+```cpp
+auto candidate = robot.parameters();
+robot.update_parameters(candidate);
+const auto link = robot.link_id_at(robot.link_count() - 1);
+auto inertia = candidate.link_inertial(link);
+inertia.mass += 0.05;
+candidate.set_link_inertial(link, inertia);
+robot.try_update_parameters_in_place(candidate);
+std::vector<double> pi(robot.inertial_parameter_count());
+std::vector<double> y(robot.generalized_count() * pi.size());
+robot.inertial_parameters_into(pi);
+robot.inverse_dynamics_regressor_into(q, qd, qdd, y);
+```
+
+`Robot::from_urdf_str(xml)` 和 `FloatingRobot::from_urdf_str(xml)` 支持内存中的 URDF。
+用 `joint_id_at(i)` 遍历 `model_joint_count()` 个关节。固定关节的
+`joint_info(id).axis` 与 `dof_index` 均为 `std::nullopt`。
+
 ## 与 C API 互操作
 
 `native_handle()` 和 `workspace_handle()` 提供直接调用底层 C API 的入口。返回的指针
