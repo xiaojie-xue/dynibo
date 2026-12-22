@@ -24,6 +24,14 @@ calculation storage owned by `Robot`:
 cargo run --example franka
 ```
 
+[`rust/identification.rs`](rust/identification.rs) updates a Franka mounting
+transform and link mass, then checks the inverse dynamics regressor against
+the corresponding unloaded joint forces.
+
+```bash
+cargo run --example identification
+```
+
 ## Python
 
 [`python/franka.py`](python/franka.py) uses the Python package, which owns its

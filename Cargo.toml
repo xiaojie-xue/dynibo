@@ -56,6 +56,10 @@ path = "examples/rust/franka.rs"
 name = "g1"
 path = "examples/rust/g1.rs"
 
+[[example]]
+name = "identification"
+path = "examples/rust/identification.rs"
+
 [profile.release]
 codegen-units = 1
 lto = "fat"
