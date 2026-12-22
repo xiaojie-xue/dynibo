@@ -66,7 +66,7 @@ impl LinkDynamics {
         }
         if !center_of_mass.iter().all(|x| x.is_finite()) {
             return Err(Error::InvalidModel(format!(
-                "link {name} inertial origin must contain only finite values"
+                "link {name} center_of_mass must contain only finite values"
             )));
         }
         let first_moment = mass * center_of_mass;

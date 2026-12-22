@@ -185,8 +185,11 @@ fn invalid_candidates_are_rejected_without_partial_writes() {
         Err(Error::ParameterModelMismatch)
     ));
     let mut invalid = initial;
-    invalid.rotation = UnitQuaternion::new_unchecked(Quaternion::new(2., 0., 0., 0.));
-    assert!(p.set_joint_origin(id, invalid).is_err());
+    for w in [0., 2., 1e200, f64::NAN, 1.0 + 1e-12] {
+        invalid.rotation = UnitQuaternion::new_unchecked(Quaternion::new(w, 0., 0., 0.));
+        assert!(p.set_joint_origin(id, invalid).is_err());
+        assert_eq!(p.joint_origin(id).unwrap(), initial);
+    }
     assert!(
         p.set_joint_origin(id, Frame::translation(f64::NAN, 0., 0.))
             .is_err()
@@ -238,6 +241,10 @@ fn invalid_candidates_are_rejected_without_partial_writes() {
     ] {
         let err = p.set_link_inertial(link, bad).unwrap_err();
         assert_eq!(err.category(), ErrorCategory::Model);
+        assert!(err.to_string().contains("link index 0"));
+        if !bad.center_of_mass[0].is_finite() {
+            assert!(err.to_string().contains("center_of_mass"));
+        }
         assert_eq!(p.link_inertial(link).unwrap(), old);
     }
     let mut floating = m.floating_robot().unwrap();
@@ -261,4 +268,64 @@ fn invalid_candidates_are_rejected_without_partial_writes() {
             &mut [0.; 81],
         )
         .unwrap();
+}
+
+#[test]
+fn accepted_rotation_drift_does_not_accumulate_along_the_chain() {
+    let model = RobotModel::from_urdf_str(include_str!("data/test_arm_40.urdf")).unwrap();
+    let mut params = model.parameters();
+    let scale = (1.0_f64 + 9e-13).sqrt();
+    for i in 0..model.model_joint_count() {
+        let id = model.joint_id_at(i).unwrap();
+        let mut origin = params.joint_origin(id).unwrap();
+        origin.rotation = UnitQuaternion::new_unchecked(origin.rotation.into_inner() * scale);
+        params.set_joint_origin(id, origin).unwrap();
+        assert!(
+            (params
+                .joint_origin(id)
+                .unwrap()
+                .rotation
+                .coords
+                .norm_squared()
+                - 1.)
+                .abs()
+                < 1e-15
+        );
+    }
+    let mut robot = model.robot();
+    robot.update_parameters(&params).unwrap();
+    let tool = model.link_id("test_link_40").unwrap();
+    let pose = robot.forward_kinematics(&[0.06; 40], tool).unwrap();
+    let r = pose.rotation.to_rotation_matrix().into_inner();
+    assert!((r.transpose() * r - Matrix3::identity()).amax() < 1e-13);
+}
+
+#[test]
+fn roundoff_asymmetry_is_averaged_before_deriving_origin_inertia() {
+    let model = RobotModel::from_urdf_str(XML).unwrap();
+    let mut trial = model.parameters();
+    let id = model.root_link_id();
+    let mut inertia = Matrix3::identity();
+    inertia[(0, 2)] = 0.125;
+    inertia[(2, 0)] = 0.125 + 32.0 * f64::EPSILON;
+    let expected = 0.125 + 16.0 * f64::EPSILON;
+    trial
+        .set_link_inertial(
+            id,
+            LinkInertial {
+                mass: 1.0,
+                center_of_mass: Vector3::zeros(),
+                inertia_at_com: inertia,
+            },
+        )
+        .unwrap();
+    let stored = trial.link_inertial(id).unwrap().inertia_at_com;
+    assert_eq!(stored[(0, 2)], expected);
+    assert_eq!(stored[(2, 0)], expected);
+    let mut robot = model.robot();
+    robot.update_parameters(&trial).unwrap();
+    let mut pi = vec![0.0; robot.inertial_parameter_count()];
+    robot.inertial_parameters(&mut pi).unwrap();
+    assert_eq!(pi[6], expected); // Ixz precedes Iyy in Dynibo.
+    assert_eq!(pi[7], 1.0);
 }

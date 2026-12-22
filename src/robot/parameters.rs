@@ -151,7 +151,7 @@ impl ModelParameters {
     }
 
     /// Replaces the zero-position transform. Requires finite translation and a unit quaternion.
-    pub fn set_joint_origin(&mut self, id: JointId, origin: Frame) -> Result<()> {
+    pub fn set_joint_origin(&mut self, id: JointId, mut origin: Frame) -> Result<()> {
         let index = self.joint_index(id)?;
         let norm_sq = origin.rotation.coords.norm_squared();
         if !origin.translation.vector.iter().all(|x| x.is_finite())
@@ -161,6 +161,11 @@ impl ModelParameters {
             return Err(Error::InvalidModel(
                 "joint origin requires a finite translation and a unit rotation".into(),
             ));
+        }
+        // Avoid compounding accepted norm drift down a chain, while preserving
+        // ordinary input rotations bit for bit through parameter round trips.
+        if (norm_sq - 1.0).abs() > 4.0 * f64::EPSILON {
+            origin.rotation.renormalize();
         }
         self.joints[index].origin = origin;
         Ok(())
@@ -204,7 +209,7 @@ impl ModelParameters {
     pub fn set_link_inertial(&mut self, id: LinkId, value: LinkInertial) -> Result<()> {
         let index = self.link_index(id)?;
         let mut inertia = value.inertia_at_com;
-        LinkDynamics::scaled_inertia(index, inertia)?;
+        LinkDynamics::scaled_inertia(format_args!("index {index}"), inertia)?;
         // Average only round-off asymmetry, without a scale round trip that
         // would discard small entries of a high-dynamic-range tensor.
         for (i, j) in [(0, 1), (0, 2), (1, 2)] {
@@ -212,7 +217,12 @@ impl ModelParameters {
             inertia[(i, j)] = v;
             inertia[(j, i)] = v;
         }
-        self.links[index] = LinkDynamics::new(index, value.mass, value.center_of_mass, inertia)?;
+        self.links[index] = LinkDynamics::new(
+            format_args!("index {index}"),
+            value.mass,
+            value.center_of_mass,
+            inertia,
+        )?;
         Ok(())
     }
 
