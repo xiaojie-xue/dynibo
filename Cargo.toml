@@ -15,6 +15,7 @@ exclude = [
     "benches/",
     "bindings/",
     "ci/",
+    "design/",
     "crates/",
     "tests/native/",
     "tests/python/",
