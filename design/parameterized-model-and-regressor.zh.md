@@ -100,7 +100,7 @@ for delta in candidates {
 ### 3.1 调用与数据布局
 
 ```rust
-// RobotModel、Robot、FloatingRobot
+// RobotModel、Robot、FloatingRobot、ModelParameters
 fn inertial_parameter_count(&self) -> usize;
 fn inertial_parameters(&self, output: &mut [f64]) -> Result<()>;
 
@@ -151,7 +151,7 @@ inverse_dynamics(..., loads)      ≈ Y π + τ_load
 
 ### 3.2 解析算法
 
-新建 `src/robot/dynamics/inverse_dynamics_regressor.rs`。内部用 `B: BaseKind` 静态区分固定和浮动基座，与 [RNEA](../src/robot/dynamics/inverse_dynamics.rs) 一致。先实现最容易核验的逐列版本，单列只保留一个栈上 `Wrench`。
+新建 `src/robot/dynamics/inverse_dynamics_regressor.rs`。内部用 `B: BaseKind` 静态区分固定和浮动基座，与 [RNEA](../src/robot/dynamics/inverse_dynamics.rs) 一致。最初使用逐列传播验证公式。当前实现用栈上 `WrenchBlock` 同步传播一个连杆的十列。
 
 **第一步，准备运动量。** 入口验证所有状态长度、有限性和输出长度。P 和 G×P 的乘法使用 `checked_mul`，在模型构建时保证 P 可表示，矩阵长度溢出在调用时返回错误。普通入口使用 `populate_parent_from_child` 写入 `workspace.frames`，快照入口使用 `StateCache.parent_from_child` 和已缓存的 `qd`。两者调用相同的内部递推。
 
@@ -165,7 +165,7 @@ a₀ = Rᵀ (a_world − g_world)
 
 固定基座的运动项为零，保留根旋转和重力。非根连杆按现有 RNEA 向外递推，保留移动关节的 `2ω × (axis · qd)` 项，此处括号表示轴向速度向量。复用 `angular_velocities`、`angular_accelerations`、`origin_accelerations`，不读质心加速度或依赖当前惯性。快照缓存的根系相对速度不能直接当作局部绝对速度使用。
 
-首次接入建议保持原 RNEA 循环不动，在新内核单独实现其原点运动递推，并用一致性测试防止漂移。后续尝试抽取两者共享的单关节纯函数，只有通过旧路径基准后才合入。避免在 RNEA 主循环加入运行时的“是否求回归矩阵”判断。
+RNEA 与回归器复用强制内联的单关节运动递推 `propagate_motion`，RNEA 主循环无需判断是否求回归矩阵。
 
 **第二步，构建连杆的局部力矩和力。** 将 RNEA 的质心形式展开到连杆原点，局部力矩 n 和力 f 为
 
@@ -184,30 +184,31 @@ f = m a + α × h + ω × (ω × h)
 
 非对角分量同时影响两个对称元素，不能漏掉下三角，也不能对角翻倍。通过分量选取实现 B 乘向量，避免构造通用动态矩阵。这里不使用数值差分或逐参数重复运行 RNEA。
 
-**第三步，沿祖先路径投影。** 输出缓冲预填零。每列只沿产生该列的连杆到根的一条路径写入，其他分支的行自然为零。
+**第三步，沿祖先路径投影。** 输出缓冲预填零。每个连杆沿祖先路径只走一次。前四列存储三维力和力矩，后六列仅有力矩。旋转和平移都不会把纯力矩变为力，因此在移动关节及浮动根线性行可以保留后六列的零值。
 
 ```text
 for link in link_id_at 顺序:
-    固定基座跳过 root
-    for k in 0..10:
-        col = Y[:, 10 * link + k]
-        w = local_wrench_column(k, ω, α, a)
-        cur = link
-        while cur != root:
-            j = incoming_joint_index(cur)
-            若 j 有 DOF d:
-                转动关节写 col[B::DOF + d] = axisᵀ w.torque
-                移动关节写 col[B::DOF + d] = axisᵀ w.force
-            cur = parent_link_indices[j]
-            若 cur != root 或为浮动基座:
-                w = force_to_parent(parent_from_child[j], w)
-        若为浮动基座:
-            write_world_wrench(base_frame, w, col[0..6])
+    计算并保留局部运动量，供子连杆使用
+    若为固定基座且从根到 link 没有任何活动关节，跳过本块
+    N, F = local_block(ω, α, a)   // 3×10 和 3×4
+    cur = link
+    while cur != root:
+        j = incoming_joint_index(cur)
+        若 j 有 DOF d:
+            转动关节给本块第 B::DOF + d 行写入 axisᵀ N
+            移动关节给该行前四列写入 axisᵀ F
+        cur = parent_link_indices[j]
+        若为固定基座且剩余路径没有活动关节，停止
+        R, t = parent_from_child[j] 的旋转矩阵和位移
+        F = R F
+        N = R N
+        N 前四列分别加上 t × F 的对应列
+    若为浮动基座，在根原点将 N、F 旋转至世界坐标轴并写入前六行
 ```
 
-投影发生在变换到父系之前。固定关节仍需传递力和力矩。[force_to_parent](../src/spatial/transform.rs) 已含平移力臂项，最后只旋转到世界轴，不再平移到世界原点。完整输出经过有限性检查。失败后输出不保证有效，下一次调用必须重新初始化自己读取的所有中间量。
+`workspace.ancestor_path` 在固定基座的此次计算中临时充当布尔标记数组。按拓扑顺序覆盖每个关节槽，父节点已知的标记决定是否可提前停止。中间固定关节仍会传递力和力矩。失败后输出不保证有效，下一次调用重新初始化自己读取的所有中间量。
 
-**复杂度。** 设 D 为各连杆深度之和。时间为 O(L + 10D + GP)，含稠密输出清零及校验。复用既有 O(L) 工作区，额外临时空间 O(1)，矩阵由调用方持有。若剖析显示祖先变换占主导，再比较栈上 `[Wrench; 10]` 整块传播。固定链很长时 D 可达 O(L²)，首版不预存所有祖先列表，也不在 `Workspace` 内保留 G×P 缓冲。
+**复杂度。** 设 D 为各连杆深度之和，时间为 O(L + 10D + GP)，包括稠密输出清零及校验。每条经过的边只转换一次旋转矩阵，旋转 14 个三维向量并计算四次力臂叉乘。局部块包含 42 个 f64，共 336 字节。复用现有 O(L) 工作区，额外临时空间 O(1)，矩阵由调用方持有。
 
 ### 3.3 Rust 使用示意
 
@@ -260,7 +261,7 @@ for (q, qd, qdd) in observations {
 正式实现每阶段执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --all-targets --locked`。性能对照使用 `cargo bench -p dynibo-bench --bench core --locked`，新增独立 benchmark 再覆盖参数与回归器。公开文档、绑定和 ABI 变化分别走仓库既有检查。
 
 
-## 6. Rust 核心实施结果
+## 6. Rust 核心初版实施结果（023970ee）
 
 [参数提交](../src/robot/parameters.rs)与[解析回归器](../src/robot/dynamics/inverse_dynamics_regressor.rs)已实现。RNEA 与回归器共享单关节原点运动递推 `propagate_motion`。首轮普通内联提示下 G1 的 RNEA 中位时间增加 4.72%，检查发现编译器保留了每个关节的函数调用。改为强制内联后重新对照。原有模型、工作区与状态缓存未增加字段。
 
@@ -299,3 +300,42 @@ done
 DYNIBO_TEST_RANDOMIZE=1 DYNIBO_TEST_MASTER_SEED=0x1de09b DYNIBO_TEST_CASES=256 \
     cargo test --locked --test generated_conformance generated_regressors
 ```
+
+
+## 7. Review 后的性能对照
+
+参数顺序保持 `[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]`。新加的 `ModelParameters::inertial_parameters` 直接导出候选 π。几何、重力和运动状态固定时，可复用 Y，无需向机器人提交候选惯量。
+
+### 回归器优化
+
+直接比较 `894f8e89` 和 `93167f4a`，两者共用相同的 [Criterion 测项](../crates/dynibo-bench/benches/identification.rs)，区别仅为回归器优化及其测试。i9-14900K 逻辑核 4，Rust 1.97.1，release、fat LTO、单代码生成单元。按旧、新、新、旧交错执行两轮，每个版本四个进程。下表为各进程 Criterion 时间点估计的中位数，单位 µs。快照不含状态构建。加速倍数为优化前耗时除以优化后耗时。
+
+| 模型 | 直接调用（前 → 后） | 加速 | 快照（前 → 后） | 加速 |
+|---|---:|---:|---:|---:|
+| Franka 固定 | 3.353 → 1.042 | 3.22× | 3.296 → 0.981 | 3.36× |
+| G1 浮动 | 25.314 → 8.996 | 2.81× | 25.089 → 8.697 | 2.88× |
+| 40 关节固定链 | 60.907 → 22.875 | 2.66× | 60.487 → 22.668 | 2.67× |
+
+在两个版本各自的检出目录运行以下命令。去掉末尾筛选参数即可测量所有辨识相关操作。
+
+```bash
+taskset -c 4 cargo bench --locked -p dynibo-bench --bench identification -- \
+  --noplot --sample-size 24 --warm-up-time 0.2 --measurement-time 0.45 \
+  --nresamples 4000 inverse_dynamics_regressor
+```
+
+### 参数编辑、导出与原有控制路径
+
+同机比较 review 开始前的 `023970ee` 和 `93167f4a`。旧版复制更新后的基准文件并删除尚不存在的候选导出测项。两个版本各执行一遍完整的 `identification` 和 `core` 基准。快照、编辑及原地提交另做交错复测，下表这三列用两版完全相同的基准文件（均移除候选导出测项）。每进程 28 个样本、预热 0.15 秒、计时 0.4 秒，Franka 每版 12 个进程，其他模型每版 4 个进程。原点编辑含恢复候选数组，设置惯性含对称性和特征值检查。以下单位均为 ns，箭头表示旧版到新版，候选导出为新增方法。
+
+| 模型 | 参数快照 | 恢复并编辑原点 | 原地提交 | 设置惯性 | 导出模型 π | 导出候选 π |
+|---|---:|---:|---:|---:|---:|---:|
+| Franka 固定 | 34.41 → 35.29 | 15.43 → 13.92 | 44.29 → 44.06 | 196.61 → 197.10 | 7.45 → 7.36 | 7.23 |
+| G1 浮动 | 103.24 → 108.20 | 55.19 → 57.82 | 171.39 → 162.94 | 239.72 → 241.22 | 27.33 → 26.96 | 31.45 |
+| 40 关节固定链 | 112.58 → 109.25 | 64.92 → 64.61 | 183.84 → 180.38 | 60.76 → 61.04 | 29.59 → 29.12 | 29.70 |
+
+纳秒级参数操作对运行条件较敏感。使用相同基准文件时，G1 参数快照和原点编辑中位耗时分别增加 4.81% 和 4.77%（约 5.0 ns 和 2.6 ns）。另一组交错复测只在新版保留候选导出测项，两者分别变化 −0.86% 和 −8.58%。Franka 的原地提交在两组复测中分别变化 −0.52% 和 +9.40%。这些小项无法确认稳定的加速或退化。保留入口归一化校验，模型提交没有增加常驻存储。
+
+同机的 21 项原有 `core` 测项中，最大耗时增幅为 Franka 雅可比的 2.08%。三种模型 RNEA 分别变化 −0.09%、−0.34%、−0.33%。本次测量没有隔离频率和系统调度，结果仅作为本机对照。
+
+优化后再次验证了回归列、固定前缀、纯力矩、分支零行以及快照工作区复用。另用 512 个生成模型核对空载广义力，复现时设置 `DYNIBO_TEST_RANDOMIZE=1 DYNIBO_TEST_MASTER_SEED=0x1de09b DYNIBO_TEST_CASES=512`。Pinocchio 3.9.0 的固定、浮动基座对照及零堆分配测试均通过。
