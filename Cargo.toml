@@ -15,6 +15,7 @@ exclude = [
     "benches/",
     "bindings/",
     "ci/",
+    "design/",
     "crates/",
     "tests/native/",
     "tests/python/",
@@ -55,6 +56,10 @@ path = "examples/rust/franka.rs"
 [[example]]
 name = "g1"
 path = "examples/rust/g1.rs"
+
+[[example]]
+name = "identification"
+path = "examples/rust/identification.rs"
 
 [profile.release]
 codegen-units = 1

@@ -189,3 +189,48 @@ fn generated_floating_models_produce_finite_results() {
         }
     }
 }
+
+#[test]
+fn generated_regressors_reconstruct_unloaded_generalized_forces() {
+    use dynibo::RobotModel;
+    use nalgebra::{DMatrixView, DVectorView};
+
+    for case in selected_model_cases(24) {
+        let generated = generate_case(&case);
+        let model = RobotModel::from_urdf_str(&generated.urdf).unwrap();
+        let base = deterministic_base_state(2);
+        let s = deterministic_joint_state(model.joint_count(), 2);
+        let floating = case.options.base_mode == RootType::Floating;
+        let rows = model.joint_count() + if floating { 6 } else { 0 };
+        let cols = model.inertial_parameter_count();
+        let mut pi = vec![0.; cols];
+        let mut y = vec![f64::NAN; rows * cols];
+        let mut tau = vec![0.; rows];
+        model.inertial_parameters(&mut pi).unwrap();
+        if floating {
+            let mut robot = model.floating_robot().unwrap();
+            robot
+                .inverse_dynamics_regressor(&base, &s.q, &s.qd, &s.qdd, &mut y)
+                .unwrap();
+            robot
+                .inverse_dynamics(&base, &s.q, &s.qd, &s.qdd, &[], &mut tau)
+                .unwrap();
+        } else {
+            let mut robot = model.robot();
+            robot.set_base_frame(*base.frame()).unwrap();
+            robot
+                .inverse_dynamics_regressor(&s.q, &s.qd, &s.qdd, &mut y)
+                .unwrap();
+            robot
+                .inverse_dynamics(&s.q, &s.qd, &s.qdd, &[], &mut tau)
+                .unwrap();
+        }
+        let predicted =
+            DMatrixView::from_slice(&y, rows, cols) * DVectorView::from_slice(&pi, cols);
+        let context = TestContext::new("inverse_dynamics_regressor", "generated-urdf")
+            .seed(case.seed)
+            .sample(2)
+            .base_mode(case.options.base_mode);
+        assert_slice_close(predicted.as_slice(), &tau, DYNAMICS, &context);
+    }
+}

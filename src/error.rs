@@ -60,6 +60,17 @@ pub enum Error {
         /// Link name requested by the caller.
         name: String,
     },
+    /// No joint (fixed or active) has the requested name.
+    UnknownJoint {
+        /// Name of the missing joint.
+        name: String,
+    },
+    /// A joint handle or enumeration index is invalid for this model.
+    InvalidJointId,
+    /// The parameters are from a different model load.
+    ParameterModelMismatch,
+    /// A strict in-place update would require copying a shared model.
+    SharedModel,
     /// An active joint degree-of-freedom index is out of range.
     InvalidJointIndex {
         /// Rejected active-DOF index.
@@ -146,6 +157,10 @@ impl Error {
             Self::WrongSliceLength { .. }
             | Self::NonFiniteInput { .. }
             | Self::UnknownLink { .. }
+            | Self::UnknownJoint { .. }
+            | Self::InvalidJointId
+            | Self::ParameterModelMismatch
+            | Self::SharedModel
             | Self::InvalidJointIndex { .. }
             | Self::InvalidLinkId
             | Self::InvalidBaseState { .. }
@@ -182,6 +197,12 @@ impl fmt::Display for Error {
             Self::NumericalFailure { operation } => write!(f, "numerical failure in {operation}"),
             Self::InvalidJointAxis { joint } => write!(f, "joint {joint} has an invalid axis"),
             Self::UnknownLink { name } => write!(f, "link {name} does not exist in the model"),
+            Self::UnknownJoint { name } => write!(f, "joint {name} does not exist in the model"),
+            Self::InvalidJointId => {
+                write!(f, "joint identifier does not belong to this robot model")
+            }
+            Self::ParameterModelMismatch => write!(f, "parameters belong to a different model"),
+            Self::SharedModel => write!(f, "in-place parameter update requires an unshared model"),
             Self::InvalidJointIndex { index } => {
                 write!(f, "joint DOF index {index} does not exist in the model")
             }
@@ -263,6 +284,22 @@ mod tests {
     #[test]
     fn display_describes_each_library_error_and_has_no_source() {
         let cases = [
+            (
+                Error::UnknownJoint { name: "arm".to_owned() },
+                "joint arm does not exist in the model".to_owned(),
+            ),
+            (
+                Error::InvalidJointId,
+                "joint identifier does not belong to this robot model".to_owned(),
+            ),
+            (
+                Error::ParameterModelMismatch,
+                "parameters belong to a different model".to_owned(),
+            ),
+            (
+                Error::SharedModel,
+                "in-place parameter update requires an unshared model".to_owned(),
+            ),
             (
                 Error::NumericalFailure { operation: "load aggregation" },
                 "numerical failure in load aggregation".to_owned(),

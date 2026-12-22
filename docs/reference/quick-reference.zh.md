@@ -34,7 +34,20 @@
 | 浮动基表示 | 显式传入 `BaseState`；`q` 长度为 `J`；广义基座分量为世界系 `[ang, lin]` | 将自由浮动关节编入 `q`（`7 + J`，`[xyz, xyzw]`）与 `v`（`6 + J`，局部系 `[lin, ang]`） |
 | 外力 wrench 符号 | link 局部系下的**阻力** wrench（RNEA 加、ABA 减） | 施加在机器人上的外力 `fext`（RNEA 减、ABA 加） |
 | 分支树关节顺序 | 从根 link 出发的**广度优先（BFS）** | 从根 link 出发的**深度优先（DFS）** |
+| 每个刚体的标准惯性参数 | `[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]` | `[m, hx, hy, hz, Ixx, Ixy, Iyy, Ixz, Iyz, Izz]` |
 | 计算存储 | 由 `Robot` / `FloatingRobot` 持有（Rust 支持 `state()` 快照；C 使用显式 workspace） | 分离的 `Model` 与 `Data` 对象 |
+
+跨库比较时需先对齐坐标系、根连杆和固定关节合并规则。再交换每个十维块中
+下标 6 和 7 的元素（从零起算）以及回归矩阵的对应列。
+
+## 参数辨识（仅 Rust）
+
+- `model_joint_count()` 包含固定关节。用 `joint_info(id)?.dof_index` 定位活动关节。
+- `parameters()` 创建候选副本。用 `update_parameters` 分离共享模型，之后可调用
+  `try_update_parameters_in_place` 严格原地提交。
+- `inverse_dynamics_regressor` 输出列主序矩阵 Y，尺寸为 `G × (10 * link_count())`。
+  `inertial_parameters` 按连杆顺序导出 π，含根连杆。空载广义力为 `Y * pi`。
+  几何及运动条件不变时，可复用 Y 并直接从 `ModelParameters` 导出 π。
 
 ## 数学符号映射
 

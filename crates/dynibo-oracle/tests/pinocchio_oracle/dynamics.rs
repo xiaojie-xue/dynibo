@@ -150,6 +150,9 @@ fn mixed_joint_gravity_and_rnea_match_pinocchio() {
     let mut robot = Robot::from_urdf(&path).unwrap();
     let mut pinocchio = PinocchioContext::new(&robot, &path, "tool");
 
+    let mut pi = nalgebra::DVector::zeros(robot.inertial_parameter_count());
+    robot.inertial_parameters(pi.as_mut_slice()).unwrap();
+    let mut y = nalgebra::DMatrix::zeros(robot.generalized_count(), pi.len());
     for sample in 0..64 {
         let (q, qd, qdd) = deterministic_mixed_state(sample);
         let (pin_q, pin_qd, pin_qdd) = pinocchio.state(&q, &qd, &qdd);
@@ -175,6 +178,16 @@ fn mixed_joint_gravity_and_rnea_match_pinocchio() {
             1.0e-9,
             1.0e-10,
             &format!("RNEA sample {sample}"),
+        );
+        robot
+            .inverse_dynamics_regressor(&q, &qd, &qdd, y.as_mut_slice())
+            .unwrap();
+        assert_close(
+            (&y * &pi).as_slice(),
+            &expected_torque,
+            1.0e-9,
+            1.0e-10,
+            &format!("regressor product sample {sample}"),
         );
     }
 }

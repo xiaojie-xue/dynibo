@@ -7,6 +7,7 @@ mod dynamics;
 mod kinematics;
 mod loads;
 mod model;
+mod parameters;
 mod state;
 mod topology;
 mod workspace;
@@ -16,8 +17,9 @@ pub use kinematics::InverseKinematicsOptions;
 pub use loads::{IndexedLoad, LoadBuffer};
 use model::Model;
 pub use model::RobotModel;
+pub use parameters::{INERTIAL_PARAMETERS_PER_LINK, JointInfo, LinkInertial, ModelParameters};
 pub use state::{FloatingRobotState, RobotState};
-pub use topology::LinkId;
+pub use topology::{JointId, LinkId};
 use workspace::{StateCache, Workspace};
 
 /// Standard Earth gravitational acceleration along the world `-z` axis (m/s²).
@@ -62,6 +64,15 @@ impl Robot {
     /// Returns an error if the file cannot be parsed or its graph is invalid.
     pub fn from_urdf(path: impl AsRef<Path>) -> Result<Self> {
         Ok(RobotModel::from_urdf(path)?.robot())
+    }
+
+    /// Builds a fixed-base robot from URDF text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the XML or robot model is invalid.
+    pub fn from_urdf_str(xml: &str) -> Result<Self> {
+        Ok(RobotModel::from_urdf_str(xml)?.robot())
     }
 
     /// Returns the fixed root-link pose in the world frame.
@@ -130,6 +141,15 @@ impl FloatingRobot {
     /// Loads a tree robot model with a six-degree-of-freedom floating root.
     pub fn from_urdf(path: impl AsRef<Path>) -> Result<Self> {
         RobotModel::from_urdf(path)?.floating_robot()
+    }
+
+    /// Builds a floating-base robot from URDF text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the XML or robot model is invalid or the root mass is not positive.
+    pub fn from_urdf_str(xml: &str) -> Result<Self> {
+        RobotModel::from_urdf_str(xml)?.floating_robot()
     }
 
     /// Returns the world-frame gravitational acceleration vector in m/s².

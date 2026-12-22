@@ -33,6 +33,21 @@ pub(crate) struct JointKinematics {
 }
 
 impl JointKinematics {
+    pub(crate) fn normalize_axis(axis: Vector3<f64>) -> Option<Unit<Vector3<f64>>> {
+        if !axis.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        // Finite axes may overflow when squared. Normalize at unit scale
+        // while retaining the minimum norm in the original units.
+        let scale = axis.amax();
+        if scale == 0.0 {
+            return None;
+        }
+        let scaled = axis / scale;
+        let norm = scaled.norm();
+        (scale > 1.0e-12 / norm).then(|| Unit::new_unchecked(scaled / norm))
+    }
+
     #[inline]
     pub(crate) fn frame(&self, q: f64) -> Frame {
         match self.joint_type {
@@ -70,26 +85,10 @@ impl Joint {
     ) -> Result<Self> {
         let name = name.into();
         let axis = match joint_type {
-            JointType::Revolute | JointType::Prismatic => {
-                let invalid = || Error::InvalidJointAxis {
+            JointType::Revolute | JointType::Prismatic => JointKinematics::normalize_axis(axis)
+                .ok_or_else(|| Error::InvalidJointAxis {
                     joint: name.clone(),
-                };
-                if !axis.iter().all(|value| value.is_finite()) {
-                    return Err(invalid());
-                }
-                // Scale before taking a norm: finite URDF axes can have a
-                // squared norm that overflows. Preserve the minimum norm rule.
-                let scale = axis.amax();
-                if scale == 0.0 {
-                    return Err(invalid());
-                }
-                let scaled = axis / scale;
-                let norm = scaled.norm();
-                if scale <= 1.0e-12 / norm {
-                    return Err(invalid());
-                }
-                Unit::new_normalize(scaled)
-            }
+                })?,
             JointType::Fixed => Vector3::x_axis(),
         };
         Ok(Self {
@@ -103,6 +102,11 @@ impl Joint {
             upper_limit,
             velocity_limit,
         })
+    }
+
+    pub(crate) fn set_kinematics(&mut self, kinematics: JointKinematics) {
+        debug_assert_eq!(self.kinematics.joint_type, kinematics.joint_type);
+        self.kinematics = kinematics;
     }
 
     /// Returns the joint name loaded from the URDF.

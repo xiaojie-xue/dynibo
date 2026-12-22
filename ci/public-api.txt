@@ -25,6 +25,7 @@ pub dynibo::Error::InvalidIkOptions::option: &'static str
 pub dynibo::Error::InvalidIkOptions::reason: &'static str
 pub dynibo::Error::InvalidJointAxis
 pub dynibo::Error::InvalidJointAxis::joint: alloc::string::String
+pub dynibo::Error::InvalidJointId
 pub dynibo::Error::InvalidJointIndex
 pub dynibo::Error::InvalidJointIndex::index: usize
 pub dynibo::Error::InvalidLinkId
@@ -35,6 +36,10 @@ pub dynibo::Error::NonFiniteInput
 pub dynibo::Error::NonFiniteInput::input: &'static str
 pub dynibo::Error::NumericalFailure
 pub dynibo::Error::NumericalFailure::operation: &'static str
+pub dynibo::Error::ParameterModelMismatch
+pub dynibo::Error::SharedModel
+pub dynibo::Error::UnknownJoint
+pub dynibo::Error::UnknownJoint::name: alloc::string::String
 pub dynibo::Error::UnknownLink
 pub dynibo::Error::UnknownLink::name: alloc::string::String
 pub dynibo::Error::UnsupportedJointType
@@ -128,6 +133,7 @@ pub struct dynibo::FloatingRobot
 impl dynibo::FloatingRobot
 pub fn dynibo::FloatingRobot::fork(&self) -> Self
 pub fn dynibo::FloatingRobot::from_urdf(impl core::convert::AsRef<std::path::Path>) -> dynibo::Result<Self>
+pub fn dynibo::FloatingRobot::from_urdf_str(&str) -> dynibo::Result<Self>
 pub fn dynibo::FloatingRobot::generalized_count(&self) -> usize
 pub const fn dynibo::FloatingRobot::gravity_vector(&self) -> &nalgebra::base::alias::Vector3<f64>
 pub fn dynibo::FloatingRobot::model(&self) -> dynibo::RobotModel
@@ -144,10 +150,12 @@ pub fn dynibo::FloatingRobot::gravity(&mut self, &dynibo::BaseState, &[f64], &[d
 pub fn dynibo::FloatingRobot::inverse_dynamics(&mut self, &dynibo::BaseState, &[f64], &[f64], &[f64], &[dynibo::IndexedLoad], &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::FloatingRobot::velocity_product_forces(&mut self, &dynibo::BaseState, &[f64], &[f64], &mut [f64]) -> dynibo::Result<()>
 impl dynibo::FloatingRobot
-pub fn dynibo::FloatingRobot::jacobian(&mut self, &dynibo::BaseState, &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
-pub fn dynibo::FloatingRobot::jacobian_derivative(&mut self, &dynibo::BaseState, &[f64], &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
-impl dynibo::FloatingRobot
+pub fn dynibo::FloatingRobot::inertial_parameter_count(&self) -> usize
+pub fn dynibo::FloatingRobot::inertial_parameters(&self, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::FloatingRobot::joint_count(&self) -> usize
+pub fn dynibo::FloatingRobot::joint_id(&self, &str) -> dynibo::Result<dynibo::JointId>
+pub fn dynibo::FloatingRobot::joint_id_at(&self, usize) -> dynibo::Result<dynibo::JointId>
+pub fn dynibo::FloatingRobot::joint_info(&self, dynibo::JointId) -> dynibo::Result<dynibo::JointInfo<'_>>
 pub fn dynibo::FloatingRobot::joint_lower_limit(&self, usize) -> dynibo::Result<f64>
 pub fn dynibo::FloatingRobot::joint_name(&self, usize) -> dynibo::Result<&str>
 pub fn dynibo::FloatingRobot::joint_type(&self, usize) -> dynibo::Result<dynibo::JointType>
@@ -160,14 +168,24 @@ pub fn dynibo::FloatingRobot::link_id_at(&self, usize) -> dynibo::Result<dynibo:
 pub fn dynibo::FloatingRobot::link_inertia(&self, dynibo::LinkId) -> dynibo::Result<nalgebra::base::alias::Matrix3<f64>>
 pub fn dynibo::FloatingRobot::link_mass(&self, dynibo::LinkId) -> dynibo::Result<f64>
 pub fn dynibo::FloatingRobot::link_name(&self, dynibo::LinkId) -> dynibo::Result<&str>
+pub fn dynibo::FloatingRobot::model_joint_count(&self) -> usize
 pub fn dynibo::FloatingRobot::name(&self) -> &str
+pub fn dynibo::FloatingRobot::parameters(&self) -> dynibo::ModelParameters
 pub fn dynibo::FloatingRobot::root_link_id(&self) -> dynibo::LinkId
+impl dynibo::FloatingRobot
+pub fn dynibo::FloatingRobot::inverse_dynamics_regressor(&mut self, &dynibo::BaseState, &[f64], &[f64], &[f64], &mut [f64]) -> dynibo::Result<()>
+impl dynibo::FloatingRobot
+pub fn dynibo::FloatingRobot::jacobian(&mut self, &dynibo::BaseState, &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
+pub fn dynibo::FloatingRobot::jacobian_derivative(&mut self, &dynibo::BaseState, &[f64], &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
 impl dynibo::FloatingRobot
 pub fn dynibo::FloatingRobot::load_buffer(&self) -> dynibo::LoadBuffer
 impl dynibo::FloatingRobot
 pub fn dynibo::FloatingRobot::mass_matrix(&mut self, &dynibo::BaseState, &[f64], &mut [f64]) -> dynibo::Result<()>
 impl dynibo::FloatingRobot
 pub fn dynibo::FloatingRobot::state<'a>(&'a mut self, &dynibo::BaseState, &[f64], &[f64]) -> dynibo::Result<dynibo::FloatingRobotState<'a>>
+impl dynibo::FloatingRobot
+pub fn dynibo::FloatingRobot::try_update_parameters_in_place(&mut self, &dynibo::ModelParameters) -> dynibo::Result<()>
+pub fn dynibo::FloatingRobot::update_parameters(&mut self, &dynibo::ModelParameters) -> dynibo::Result<()>
 impl core::fmt::Debug for dynibo::FloatingRobot
 pub fn dynibo::FloatingRobot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for dynibo::FloatingRobot
@@ -186,6 +204,7 @@ pub fn dynibo::FloatingRobotState<'_>::forward_kinematics_all(&self, &mut [dynib
 pub fn dynibo::FloatingRobotState<'_>::forward_velocity_kinematics(&self, dynibo::LinkId, &dynibo::Frame) -> dynibo::Result<dynibo::Twist>
 pub fn dynibo::FloatingRobotState<'_>::gravity(&mut self, &[dynibo::IndexedLoad], &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::FloatingRobotState<'_>::inverse_dynamics(&mut self, &[f64], &[dynibo::IndexedLoad], &mut [f64]) -> dynibo::Result<()>
+pub fn dynibo::FloatingRobotState<'_>::inverse_dynamics_regressor(&mut self, &[f64], &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::FloatingRobotState<'_>::jacobian(&self, dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::FloatingRobotState<'_>::jacobian_derivative(&self, dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::FloatingRobotState<'_>::mass_matrix(&mut self, &mut [f64]) -> dynibo::Result<()>
@@ -240,6 +259,48 @@ impl core::marker::Unpin for dynibo::InverseKinematicsOptions
 impl core::marker::UnsafeUnpin for dynibo::InverseKinematicsOptions
 impl core::panic::unwind_safe::RefUnwindSafe for dynibo::InverseKinematicsOptions
 impl core::panic::unwind_safe::UnwindSafe for dynibo::InverseKinematicsOptions
+pub struct dynibo::JointId
+impl core::clone::Clone for dynibo::JointId
+pub fn dynibo::JointId::clone(&self) -> dynibo::JointId
+impl core::cmp::Eq for dynibo::JointId
+impl core::cmp::PartialEq for dynibo::JointId
+pub fn dynibo::JointId::eq(&self, &dynibo::JointId) -> bool
+impl core::fmt::Debug for dynibo::JointId
+pub fn dynibo::JointId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for dynibo::JointId
+pub fn dynibo::JointId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for dynibo::JointId
+impl core::marker::StructuralPartialEq for dynibo::JointId
+impl core::marker::Freeze for dynibo::JointId
+impl core::marker::Send for dynibo::JointId
+impl core::marker::Sync for dynibo::JointId
+impl core::marker::Unpin for dynibo::JointId
+impl core::marker::UnsafeUnpin for dynibo::JointId
+impl core::panic::unwind_safe::RefUnwindSafe for dynibo::JointId
+impl core::panic::unwind_safe::UnwindSafe for dynibo::JointId
+pub struct dynibo::JointInfo<'a>
+pub dynibo::JointInfo::axis: core::option::Option<nalgebra::base::alias::Vector3<f64>>
+pub dynibo::JointInfo::child: dynibo::LinkId
+pub dynibo::JointInfo::dof_index: core::option::Option<usize>
+pub dynibo::JointInfo::joint_type: dynibo::JointType
+pub dynibo::JointInfo::name: &'a str
+pub dynibo::JointInfo::origin: dynibo::Frame
+pub dynibo::JointInfo::parent: dynibo::LinkId
+impl<'a> core::clone::Clone for dynibo::JointInfo<'a>
+pub fn dynibo::JointInfo<'a>::clone(&self) -> dynibo::JointInfo<'a>
+impl<'a> core::cmp::PartialEq for dynibo::JointInfo<'a>
+pub fn dynibo::JointInfo<'a>::eq(&self, &dynibo::JointInfo<'a>) -> bool
+impl<'a> core::fmt::Debug for dynibo::JointInfo<'a>
+pub fn dynibo::JointInfo<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for dynibo::JointInfo<'a>
+impl<'a> core::marker::StructuralPartialEq for dynibo::JointInfo<'a>
+impl<'a> core::marker::Freeze for dynibo::JointInfo<'a>
+impl<'a> core::marker::Send for dynibo::JointInfo<'a>
+impl<'a> core::marker::Sync for dynibo::JointInfo<'a>
+impl<'a> core::marker::Unpin for dynibo::JointInfo<'a>
+impl<'a> core::marker::UnsafeUnpin for dynibo::JointInfo<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for dynibo::JointInfo<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for dynibo::JointInfo<'a>
 pub struct dynibo::LinkId
 impl core::clone::Clone for dynibo::LinkId
 pub fn dynibo::LinkId::clone(&self) -> dynibo::LinkId
@@ -259,6 +320,25 @@ impl core::marker::Unpin for dynibo::LinkId
 impl core::marker::UnsafeUnpin for dynibo::LinkId
 impl core::panic::unwind_safe::RefUnwindSafe for dynibo::LinkId
 impl core::panic::unwind_safe::UnwindSafe for dynibo::LinkId
+pub struct dynibo::LinkInertial
+pub dynibo::LinkInertial::center_of_mass: nalgebra::base::alias::Vector3<f64>
+pub dynibo::LinkInertial::inertia_at_com: nalgebra::base::alias::Matrix3<f64>
+pub dynibo::LinkInertial::mass: f64
+impl core::clone::Clone for dynibo::LinkInertial
+pub fn dynibo::LinkInertial::clone(&self) -> dynibo::LinkInertial
+impl core::cmp::PartialEq for dynibo::LinkInertial
+pub fn dynibo::LinkInertial::eq(&self, &dynibo::LinkInertial) -> bool
+impl core::fmt::Debug for dynibo::LinkInertial
+pub fn dynibo::LinkInertial::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for dynibo::LinkInertial
+impl core::marker::StructuralPartialEq for dynibo::LinkInertial
+impl core::marker::Freeze for dynibo::LinkInertial
+impl core::marker::Send for dynibo::LinkInertial
+impl core::marker::Sync for dynibo::LinkInertial
+impl core::marker::Unpin for dynibo::LinkInertial
+impl core::marker::UnsafeUnpin for dynibo::LinkInertial
+impl core::panic::unwind_safe::RefUnwindSafe for dynibo::LinkInertial
+impl core::panic::unwind_safe::UnwindSafe for dynibo::LinkInertial
 pub struct dynibo::LoadBuffer
 impl dynibo::LoadBuffer
 pub fn dynibo::LoadBuffer::add(&mut self, dynibo::LinkId, dynibo::Wrench) -> dynibo::Result<()>
@@ -277,11 +357,34 @@ impl core::marker::Unpin for dynibo::LoadBuffer
 impl core::marker::UnsafeUnpin for dynibo::LoadBuffer
 impl core::panic::unwind_safe::RefUnwindSafe for dynibo::LoadBuffer
 impl core::panic::unwind_safe::UnwindSafe for dynibo::LoadBuffer
+pub struct dynibo::ModelParameters
+impl dynibo::ModelParameters
+pub fn dynibo::ModelParameters::copy_from(&mut self, &Self) -> dynibo::Result<()>
+pub fn dynibo::ModelParameters::inertial_parameter_count(&self) -> usize
+pub fn dynibo::ModelParameters::inertial_parameters(&self, &mut [f64]) -> dynibo::Result<()>
+pub fn dynibo::ModelParameters::joint_axis(&self, dynibo::JointId) -> dynibo::Result<core::option::Option<nalgebra::base::alias::Vector3<f64>>>
+pub fn dynibo::ModelParameters::joint_origin(&self, dynibo::JointId) -> dynibo::Result<dynibo::Frame>
+pub fn dynibo::ModelParameters::link_inertial(&self, dynibo::LinkId) -> dynibo::Result<dynibo::LinkInertial>
+pub fn dynibo::ModelParameters::set_joint_axis(&mut self, dynibo::JointId, nalgebra::base::alias::Vector3<f64>) -> dynibo::Result<()>
+pub fn dynibo::ModelParameters::set_joint_origin(&mut self, dynibo::JointId, dynibo::Frame) -> dynibo::Result<()>
+pub fn dynibo::ModelParameters::set_link_inertial(&mut self, dynibo::LinkId, dynibo::LinkInertial) -> dynibo::Result<()>
+impl core::clone::Clone for dynibo::ModelParameters
+pub fn dynibo::ModelParameters::clone(&self) -> dynibo::ModelParameters
+impl core::fmt::Debug for dynibo::ModelParameters
+pub fn dynibo::ModelParameters::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for dynibo::ModelParameters
+impl core::marker::Send for dynibo::ModelParameters
+impl core::marker::Sync for dynibo::ModelParameters
+impl core::marker::Unpin for dynibo::ModelParameters
+impl core::marker::UnsafeUnpin for dynibo::ModelParameters
+impl core::panic::unwind_safe::RefUnwindSafe for dynibo::ModelParameters
+impl core::panic::unwind_safe::UnwindSafe for dynibo::ModelParameters
 pub struct dynibo::Robot
 impl dynibo::Robot
 pub const fn dynibo::Robot::base_frame(&self) -> &dynibo::Frame
 pub fn dynibo::Robot::fork(&self) -> Self
 pub fn dynibo::Robot::from_urdf(impl core::convert::AsRef<std::path::Path>) -> dynibo::Result<Self>
+pub fn dynibo::Robot::from_urdf_str(&str) -> dynibo::Result<Self>
 pub fn dynibo::Robot::generalized_count(&self) -> usize
 pub const fn dynibo::Robot::gravity_vector(&self) -> &nalgebra::base::alias::Vector3<f64>
 pub fn dynibo::Robot::model(&self) -> dynibo::RobotModel
@@ -299,12 +402,12 @@ pub fn dynibo::Robot::gravity(&mut self, &[f64], &[dynibo::IndexedLoad], &mut [f
 pub fn dynibo::Robot::inverse_dynamics(&mut self, &[f64], &[f64], &[f64], &[dynibo::IndexedLoad], &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::Robot::velocity_product_forces(&mut self, &[f64], &[f64], &mut [f64]) -> dynibo::Result<()>
 impl dynibo::Robot
-pub fn dynibo::Robot::inverse_kinematics(&mut self, &[f64], dynibo::LinkId, &dynibo::Frame, dynibo::InverseKinematicsOptions, &mut [f64]) -> dynibo::Result<()>
-impl dynibo::Robot
-pub fn dynibo::Robot::jacobian(&mut self, &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
-pub fn dynibo::Robot::jacobian_derivative(&mut self, &[f64], &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
-impl dynibo::Robot
+pub fn dynibo::Robot::inertial_parameter_count(&self) -> usize
+pub fn dynibo::Robot::inertial_parameters(&self, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::Robot::joint_count(&self) -> usize
+pub fn dynibo::Robot::joint_id(&self, &str) -> dynibo::Result<dynibo::JointId>
+pub fn dynibo::Robot::joint_id_at(&self, usize) -> dynibo::Result<dynibo::JointId>
+pub fn dynibo::Robot::joint_info(&self, dynibo::JointId) -> dynibo::Result<dynibo::JointInfo<'_>>
 pub fn dynibo::Robot::joint_lower_limit(&self, usize) -> dynibo::Result<f64>
 pub fn dynibo::Robot::joint_name(&self, usize) -> dynibo::Result<&str>
 pub fn dynibo::Robot::joint_type(&self, usize) -> dynibo::Result<dynibo::JointType>
@@ -317,14 +420,26 @@ pub fn dynibo::Robot::link_id_at(&self, usize) -> dynibo::Result<dynibo::LinkId>
 pub fn dynibo::Robot::link_inertia(&self, dynibo::LinkId) -> dynibo::Result<nalgebra::base::alias::Matrix3<f64>>
 pub fn dynibo::Robot::link_mass(&self, dynibo::LinkId) -> dynibo::Result<f64>
 pub fn dynibo::Robot::link_name(&self, dynibo::LinkId) -> dynibo::Result<&str>
+pub fn dynibo::Robot::model_joint_count(&self) -> usize
 pub fn dynibo::Robot::name(&self) -> &str
+pub fn dynibo::Robot::parameters(&self) -> dynibo::ModelParameters
 pub fn dynibo::Robot::root_link_id(&self) -> dynibo::LinkId
+impl dynibo::Robot
+pub fn dynibo::Robot::inverse_dynamics_regressor(&mut self, &[f64], &[f64], &[f64], &mut [f64]) -> dynibo::Result<()>
+impl dynibo::Robot
+pub fn dynibo::Robot::inverse_kinematics(&mut self, &[f64], dynibo::LinkId, &dynibo::Frame, dynibo::InverseKinematicsOptions, &mut [f64]) -> dynibo::Result<()>
+impl dynibo::Robot
+pub fn dynibo::Robot::jacobian(&mut self, &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
+pub fn dynibo::Robot::jacobian_derivative(&mut self, &[f64], &[f64], dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
 impl dynibo::Robot
 pub fn dynibo::Robot::load_buffer(&self) -> dynibo::LoadBuffer
 impl dynibo::Robot
 pub fn dynibo::Robot::mass_matrix(&mut self, &[f64], &mut [f64]) -> dynibo::Result<()>
 impl dynibo::Robot
 pub fn dynibo::Robot::state<'a>(&'a mut self, &[f64], &[f64]) -> dynibo::Result<dynibo::RobotState<'a>>
+impl dynibo::Robot
+pub fn dynibo::Robot::try_update_parameters_in_place(&mut self, &dynibo::ModelParameters) -> dynibo::Result<()>
+pub fn dynibo::Robot::update_parameters(&mut self, &dynibo::ModelParameters) -> dynibo::Result<()>
 impl core::fmt::Debug for dynibo::Robot
 pub fn dynibo::Robot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for dynibo::Robot
@@ -338,11 +453,17 @@ pub struct dynibo::RobotModel
 impl dynibo::RobotModel
 pub fn dynibo::RobotModel::floating_robot(&self) -> dynibo::Result<dynibo::FloatingRobot>
 pub fn dynibo::RobotModel::from_urdf(impl core::convert::AsRef<std::path::Path>) -> dynibo::Result<Self>
+pub fn dynibo::RobotModel::from_urdf_str(&str) -> dynibo::Result<Self>
 pub fn dynibo::RobotModel::load_buffer(&self) -> dynibo::LoadBuffer
 pub fn dynibo::RobotModel::robot(&self) -> dynibo::Robot
 pub fn dynibo::RobotModel::validate_floating_base(&self) -> dynibo::Result<()>
 impl dynibo::RobotModel
+pub fn dynibo::RobotModel::inertial_parameter_count(&self) -> usize
+pub fn dynibo::RobotModel::inertial_parameters(&self, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::RobotModel::joint_count(&self) -> usize
+pub fn dynibo::RobotModel::joint_id(&self, &str) -> dynibo::Result<dynibo::JointId>
+pub fn dynibo::RobotModel::joint_id_at(&self, usize) -> dynibo::Result<dynibo::JointId>
+pub fn dynibo::RobotModel::joint_info(&self, dynibo::JointId) -> dynibo::Result<dynibo::JointInfo<'_>>
 pub fn dynibo::RobotModel::joint_lower_limit(&self, usize) -> dynibo::Result<f64>
 pub fn dynibo::RobotModel::joint_name(&self, usize) -> dynibo::Result<&str>
 pub fn dynibo::RobotModel::joint_type(&self, usize) -> dynibo::Result<dynibo::JointType>
@@ -355,7 +476,9 @@ pub fn dynibo::RobotModel::link_id_at(&self, usize) -> dynibo::Result<dynibo::Li
 pub fn dynibo::RobotModel::link_inertia(&self, dynibo::LinkId) -> dynibo::Result<nalgebra::base::alias::Matrix3<f64>>
 pub fn dynibo::RobotModel::link_mass(&self, dynibo::LinkId) -> dynibo::Result<f64>
 pub fn dynibo::RobotModel::link_name(&self, dynibo::LinkId) -> dynibo::Result<&str>
+pub fn dynibo::RobotModel::model_joint_count(&self) -> usize
 pub fn dynibo::RobotModel::name(&self) -> &str
+pub fn dynibo::RobotModel::parameters(&self) -> dynibo::ModelParameters
 pub fn dynibo::RobotModel::root_link_id(&self) -> dynibo::LinkId
 impl core::clone::Clone for dynibo::RobotModel
 pub fn dynibo::RobotModel::clone(&self) -> dynibo::RobotModel
@@ -377,6 +500,7 @@ pub fn dynibo::RobotState<'_>::forward_kinematics_all(&self, &mut [dynibo::Frame
 pub fn dynibo::RobotState<'_>::forward_velocity_kinematics(&self, dynibo::LinkId, &dynibo::Frame) -> dynibo::Result<dynibo::Twist>
 pub fn dynibo::RobotState<'_>::gravity(&mut self, &[dynibo::IndexedLoad], &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::RobotState<'_>::inverse_dynamics(&mut self, &[f64], &[dynibo::IndexedLoad], &mut [f64]) -> dynibo::Result<()>
+pub fn dynibo::RobotState<'_>::inverse_dynamics_regressor(&mut self, &[f64], &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::RobotState<'_>::jacobian(&self, dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::RobotState<'_>::jacobian_derivative(&self, dynibo::LinkId, &mut [f64]) -> dynibo::Result<()>
 pub fn dynibo::RobotState<'_>::mass_matrix(&mut self, &mut [f64]) -> dynibo::Result<()>
@@ -492,5 +616,6 @@ impl core::marker::Unpin for dynibo::Wrench
 impl core::marker::UnsafeUnpin for dynibo::Wrench
 impl core::panic::unwind_safe::RefUnwindSafe for dynibo::Wrench
 impl core::panic::unwind_safe::UnwindSafe for dynibo::Wrench
+pub const dynibo::INERTIAL_PARAMETERS_PER_LINK: usize
 pub type dynibo::Frame = nalgebra::geometry::isometry_alias::Isometry3<f64>
 pub type dynibo::Result<T> = core::result::Result<T, dynibo::Error>

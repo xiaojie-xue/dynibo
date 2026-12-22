@@ -278,3 +278,62 @@ fn dynamic_calculations_do_not_allocate_after_robot_creation() {
 
     assert_eq!(allocation_count(), 0);
 }
+
+#[test]
+fn private_parameter_updates_and_regressors_reuse_all_storage() {
+    use dynibo::nalgebra::Vector3;
+    let model = dynibo::RobotModel::from_urdf_str(include_str!("data/floating_arm.urdf")).unwrap();
+    let mut fixed = model.robot();
+    let mut floating = model.floating_robot().unwrap();
+    let nominal = model.parameters();
+    let mut candidate = nominal.clone();
+    let joint = model.joint_id("shoulder").unwrap();
+    let link = model.link_id("tool").unwrap();
+    let base = dynibo::BaseState::stationary(Frame::identity()).unwrap();
+    let mut pi = vec![0.; model.inertial_parameter_count()];
+    let mut y = vec![0.; fixed.generalized_count() * pi.len()];
+    let mut yf = vec![0.; floating.generalized_count() * pi.len()];
+    fixed.update_parameters(&nominal).unwrap();
+    floating.update_parameters(&nominal).unwrap();
+    let q = [0.5, 0.1];
+    reset_allocation_count();
+    set_counting(true);
+    for i in 0..10 {
+        candidate.copy_from(&nominal).unwrap();
+        let mut pose = candidate.joint_origin(joint).unwrap();
+        pose.translation.vector.x += 0.01 * i as f64;
+        candidate.set_joint_origin(joint, pose).unwrap();
+        candidate
+            .set_joint_axis(joint, Vector3::new(0.3, 0.4, 0.6))
+            .unwrap();
+        let mut props = candidate.link_inertial(link).unwrap();
+        props.mass += 0.1 * i as f64;
+        candidate.set_link_inertial(link, props).unwrap();
+        candidate.inertial_parameters(black_box(&mut pi)).unwrap();
+        black_box(&pi);
+        fixed.try_update_parameters_in_place(&candidate).unwrap();
+        floating.try_update_parameters_in_place(&candidate).unwrap();
+        fixed.update_parameters(&candidate).unwrap();
+        fixed.inertial_parameters(&mut pi).unwrap();
+        fixed
+            .inverse_dynamics_regressor(&q, &q, &q, &mut y)
+            .unwrap();
+        floating
+            .inverse_dynamics_regressor(&base, &q, &q, &q, &mut yf)
+            .unwrap();
+        black_box((&y, &yf, &pi));
+        fixed
+            .state(&q, &q)
+            .unwrap()
+            .inverse_dynamics_regressor(&q, &mut y)
+            .unwrap();
+        floating
+            .state(&base, &q, &q)
+            .unwrap()
+            .inverse_dynamics_regressor(&q, &mut yf)
+            .unwrap();
+        black_box((&y, &yf));
+    }
+    set_counting(false);
+    assert_eq!(allocation_count(), 0);
+}

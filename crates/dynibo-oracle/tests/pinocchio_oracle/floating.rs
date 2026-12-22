@@ -308,6 +308,9 @@ fn mixed_joint_moving_base_rnea_matches_free_flyer_pinocchio() {
     let mut robot = FloatingRobot::from_urdf(&path).unwrap();
     let mut pinocchio = PinocchioContext::new_floating(&robot, &path, "tool");
 
+    let mut pi = nalgebra::DVector::zeros(robot.inertial_parameter_count());
+    robot.inertial_parameters(pi.as_mut_slice()).unwrap();
+    let mut y = nalgebra::DMatrix::zeros(robot.generalized_count(), pi.len());
     for sample in 0..16 {
         let (q, qd, qdd) = deterministic_mixed_state(sample);
         let (pin_q, pin_qd, pin_qdd) = pinocchio.state(&q, &qd, &qdd);
@@ -347,6 +350,16 @@ fn mixed_joint_moving_base_rnea_matches_free_flyer_pinocchio() {
             1.0e-9,
             1.0e-10,
             &format!("moving-base RNEA sample {sample}"),
+        );
+        robot
+            .inverse_dynamics_regressor(&base_state, &q, &qd, &qdd, y.as_mut_slice())
+            .unwrap();
+        assert_close(
+            (&y * &pi).as_slice(),
+            &expected,
+            1.0e-9,
+            1.0e-10,
+            &format!("regressor product sample {sample}"),
         );
     }
 }

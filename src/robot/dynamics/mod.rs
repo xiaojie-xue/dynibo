@@ -1,6 +1,9 @@
 mod forward_dynamics;
 mod inverse_dynamics;
+mod inverse_dynamics_regressor;
 mod mass_matrix;
+
+pub(super) use inverse_dynamics_regressor::RegressorInput;
 
 use crate::{Frame, Result, Wrench};
 

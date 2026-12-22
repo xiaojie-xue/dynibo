@@ -1,8 +1,8 @@
 //! Immutable runtime model storage, shared handles, and metadata queries.
 //! URDF parsing and source joint/link descriptions live in crate::model.
 use super::{
-    BaseKind, DEFAULT_GRAVITY, FloatingRobot, LinkId, LoadBuffer, Robot, StateCache, Workspace,
-    generalized_count,
+    BaseKind, DEFAULT_GRAVITY, FloatingRobot, INERTIAL_PARAMETERS_PER_LINK, JointId, JointInfo,
+    LinkId, LoadBuffer, ModelParameters, Robot, StateCache, Workspace, generalized_count,
 };
 use crate::{
     Error, Frame, JointType, Result,
@@ -20,7 +20,9 @@ use std::{
 const UNOWNED_MODEL_ID: u64 = 0;
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug)]
+// Parameter updates use Arc::make_mut. Copies retain the topology's ID,
+// so handles keep referring to the same joints and links after a write.
+#[derive(Clone, Debug)]
 pub(super) struct Model {
     pub(super) model_id: u64,
     pub(super) name: String,
@@ -160,10 +162,6 @@ impl Model {
     }
 }
 
-fn load_model(path: impl AsRef<Path>) -> Result<Arc<Model>> {
-    Ok(Arc::new(Model::from_tree(load_urdf(path)?)))
-}
-
 fn validate_floating_model(model: &Model) -> Result<()> {
     let root = model
         .links
@@ -176,6 +174,12 @@ fn validate_floating_model(model: &Model) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+fn checked_inertial_parameter_count(links: usize) -> Result<usize> {
+    links
+        .checked_mul(INERTIAL_PARAMETERS_PER_LINK)
+        .ok_or_else(|| Error::InvalidModel("inertial parameter count overflow".into()))
 }
 
 /// Immutable, shared robot topology and inertial data without calculation storage.
@@ -191,8 +195,22 @@ pub struct RobotModel {
 impl RobotModel {
     /// Loads and validates a URDF without allocating a calculation workspace.
     pub fn from_urdf(path: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self {
-            model: load_model(path)?,
+        Self::from_tree(load_urdf(path)?)
+    }
+
+    /// Parses and validates URDF text, creating a fresh model and handle scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if parsing or model validation fails.
+    pub fn from_urdf_str(xml: &str) -> Result<Self> {
+        Self::from_tree(crate::model::parse_urdf(xml)?)
+    }
+
+    fn from_tree(tree: Tree) -> Result<Self> {
+        // Validate once so inertial_parameter_count stays infallible on all handles.
+        checked_inertial_parameter_count(tree.links.len()).map(|_| Self {
+            model: Arc::new(Model::from_tree(tree)),
         })
     }
 
@@ -278,6 +296,78 @@ macro_rules! model_queries {
             /// Returns the number of non-fixed joints in the model.
             pub fn joint_count(&self) -> usize {
                 self.model.joint_count()
+            }
+
+            /// Returns the number of joints including fixed connections.
+            pub fn model_joint_count(&self) -> usize {
+                self.model.model_joint_count()
+            }
+
+            /// Looks up a fixed or moving joint by URDF name.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::UnknownJoint`] if the name is absent.
+            pub fn joint_id(&self, name: &str) -> Result<JointId> {
+                let index = self
+                    .model
+                    .joints
+                    .iter()
+                    .position(|j| j.name() == name)
+                    .ok_or_else(|| Error::UnknownJoint {
+                        name: name.to_owned(),
+                    })?;
+                self.joint_id_at(index)
+            }
+
+            /// Returns a joint in tree order, including fixed joints.
+            /// The joint at index i connects to link i + 1.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::InvalidJointId`] if `index >= self.model_joint_count()`.
+            pub fn joint_id_at(&self, index: usize) -> Result<JointId> {
+                if index >= self.model_joint_count() {
+                    return Err(Error::InvalidJointId);
+                }
+                Ok(JointId {
+                    model_id: self.model.model_id,
+                    index,
+                })
+            }
+
+            /// Returns topology and current geometry for a joint in this model.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::InvalidJointId`] for a joint from another model load.
+            pub fn joint_info(&self, joint: JointId) -> Result<JointInfo<'_>> {
+                self.model.joint_info(joint)
+            }
+
+            /// Allocates an independent, editable copy of the current parameters.
+            pub fn parameters(&self) -> ModelParameters {
+                self.model.parameters()
+            }
+
+            /// Number of standard parameters, ten per link including the root.
+            pub fn inertial_parameter_count(&self) -> usize {
+                self.link_count() * INERTIAL_PARAMETERS_PER_LINK
+            }
+
+            /// Writes exactly [`Self::inertial_parameter_count`] parameters in link order.
+            ///
+            /// Each block is `[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]`.
+            /// h is mass times the center of mass. I is the inertia **about the
+            /// link origin** in link axes, with signed tensor entries. This order
+            /// matches the columns of [`Robot::inverse_dynamics_regressor`].
+            ///
+            /// # Errors
+            ///
+            /// Returns [`Error::WrongSliceLength`] if the output length differs from
+            /// [`Self::inertial_parameter_count`].
+            pub fn inertial_parameters(&self, output: &mut [f64]) -> Result<()> {
+                self.model.inertial_parameters(output)
             }
 
             /// Returns the name of the joint at an active-DOF index.
@@ -371,3 +461,22 @@ macro_rules! model_queries {
 model_queries!(RobotModel);
 model_queries!(Robot);
 model_queries!(FloatingRobot);
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inertial_parameter_count_checks_the_platform_size_limit() {
+        let max_links = usize::MAX / INERTIAL_PARAMETERS_PER_LINK;
+        assert_eq!(
+            checked_inertial_parameter_count(max_links).unwrap(),
+            max_links * INERTIAL_PARAMETERS_PER_LINK
+        );
+        assert!(matches!(
+            checked_inertial_parameter_count(max_links + 1),
+            Err(Error::InvalidModel(_))
+        ));
+    }
+}

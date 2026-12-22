@@ -6,4 +6,4 @@ pub use joint::JointType;
 
 pub(crate) use joint::{Joint, JointKinematics};
 pub(crate) use link::{Link, LinkDynamics};
-pub(crate) use tree::{Tree, load_urdf};
+pub(crate) use tree::{Tree, load_urdf, parse_urdf};
