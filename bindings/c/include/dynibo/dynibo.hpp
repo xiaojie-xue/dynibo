@@ -29,6 +29,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -81,12 +83,119 @@ public:
 private:
     friend class Robot;
     friend class FloatingRobot;
+    friend class ModelParameters;
 
     LinkId(std::size_t index, std::uint64_t owner_id) noexcept
         : index_(index), owner_id_(owner_id) {}
 
     std::size_t index_ = 0;
     std::uint64_t owner_id_ = 0;
+};
+
+/** Model-scoped joint identifier returned by Robot or FloatingRobot. */
+class JointId {
+public:
+    /** Returns the zero-based tree index including fixed joints. */
+    std::size_t index() const noexcept {
+        return index_;
+    }
+    bool operator==(const JointId &other) const noexcept {
+        return index_ == other.index_ && owner_id_ == other.owner_id_;
+    }
+    bool operator!=(const JointId &other) const noexcept {
+        return !(*this == other);
+    }
+
+private:
+    friend class Robot;
+    friend class FloatingRobot;
+    friend class ModelParameters;
+
+    JointId(std::size_t index, std::uint64_t owner_id) noexcept
+        : index_(index), owner_id_(owner_id) {}
+
+    std::size_t index_ = 0;
+    std::uint64_t owner_id_ = 0;
+};
+
+/** Current joint geometry. Fixed joints have neither a DOF nor an axis. */
+struct JointInfo {
+    std::string name;
+    DyniboJointType joint_type;
+    LinkId parent, child;
+    std::optional<std::size_t> dof_index;
+    DyniboPose origin;
+    std::optional<std::array<double, 3>> axis;
+};
+
+/** Independent, move-only candidate. Changes take effect on update_parameters(). */
+class ModelParameters {
+public:
+    /** Restores a candidate from the same model without reallocating. */
+    void copy_from(const ModelParameters &source) {
+        check(dynibo_parameters_copy_from(handle_.get(), source.handle_.get()));
+    }
+    /** Returns the zero-position parent-from-joint pose. */
+    DyniboPose joint_origin(JointId id) const {
+        DyniboPose out{};
+        check(dynibo_parameters_joint_origin(handle_.get(), index(id), &out));
+        return out;
+    }
+    /** Replaces the zero-position pose, including for fixed joints. */
+    void set_joint_origin(JointId id, const DyniboPose &origin) {
+        check(dynibo_parameters_set_joint_origin(handle_.get(), index(id), &origin));
+    }
+    /** Returns the normalized axis or std::nullopt for a fixed joint. */
+    std::optional<std::array<double, 3>> joint_axis(JointId id) const {
+        std::array<double, 3> out{};
+        check(dynibo_parameters_joint_axis(handle_.get(), index(id), out.data()));
+        if (out == std::array<double, 3>{}) {
+            return std::nullopt;
+        }
+        return out;
+    }
+    /** Normalizes the axis of a moving joint. */
+    void set_joint_axis(JointId id, const std::array<double, 3> &axis) {
+        check(dynibo_parameters_set_joint_axis(handle_.get(), index(id), axis.data()));
+    }
+    /** Returns mass, center of mass and rotational inertia about that center. */
+    DyniboLinkInertial link_inertial(LinkId id) const {
+        DyniboLinkInertial out{};
+        check(dynibo_parameters_link_inertial(handle_.get(), index(id), &out));
+        return out;
+    }
+    /** Validates and replaces all physical inertial properties of a link. */
+    void set_link_inertial(LinkId id, const DyniboLinkInertial &inertial) {
+        check(dynibo_parameters_set_link_inertial(handle_.get(), index(id), &inertial));
+    }
+    /** Returns the parameter count P, ten per link including the root. */
+    std::size_t inertial_parameter_count() const {
+        return dynibo_parameters_inertial_parameter_count(handle_.get());
+    }
+    /** Writes P standard parameters to an exactly sized buffer. */
+    void inertial_parameters_into(std::vector<double> &out) const {
+        check(dynibo_parameters_inertial_parameters(handle_.get(), out.data(), out.size()));
+    }
+    /** Returns standard parameters about link origins in regressor column order. */
+    std::vector<double> inertial_parameters() const {
+        std::vector<double> out(inertial_parameter_count());
+        inertial_parameters_into(out);
+        return out;
+    }
+
+private:
+    friend class Robot;
+    friend class FloatingRobot;
+    ModelParameters(DyniboModelParameters *value, std::uint64_t owner)
+        : handle_(value, dynibo_parameters_destroy), owner_id_(owner) {}
+    template <class Id> std::size_t index(Id id) const {
+        if (id.owner_id_ != owner_id_) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "identifier belongs to another model");
+        }
+        return id.index_;
+    }
+    std::unique_ptr<DyniboModelParameters, decltype(&dynibo_parameters_destroy)> handle_;
+    std::uint64_t owner_id_;
 };
 
 /**
@@ -128,22 +237,33 @@ inline void same3(const std::vector<double> &q, const std::vector<double> &qd,
     same(q, qd, "qd");
     same(q, qdd, "qdd");
 }
+inline JointInfo joint_info(const DyniboJointInfo &info, LinkId parent, LinkId child) {
+    JointInfo out{std::string(info.name, info.name_len),
+                  info.joint_type,
+                  parent,
+                  child,
+                  std::nullopt,
+                  info.origin,
+                  std::nullopt};
+    if (info.joint_type != DYNIBO_JOINT_FIXED) {
+        out.dof_index = info.dof_index;
+        out.axis = std::array<double, 3>{info.axis[0], info.axis[1], info.axis[2]};
+    }
+    return out;
+}
 } // namespace detail
 
 /** Fixed-base robot with an owned reusable workspace (`G == J`). Move-only; not thread-safe. */
 class Robot {
 public:
     /** Loads and validates a fixed-base URDF model and creates its workspace. */
-    explicit Robot(const std::string &path) {
-        check(dynibo_robot_from_urdf(path.c_str(), &robot_));
-        try {
-            check(dynibo_workspace_create(robot_, &workspace_));
-        } catch (...) {
-            dynibo_robot_destroy(robot_);
-            robot_ = nullptr;
-            throw;
+    explicit Robot(const std::string &path) : Robot(path, dynibo_robot_from_urdf) {}
+    /** Parses URDF text in memory. */
+    static Robot from_urdf_str(const std::string &xml) {
+        if (xml.find('\0') != std::string::npos) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "URDF text contains NUL");
         }
-        owner_id_ = detail::next_owner_id();
+        return Robot(xml, dynibo_robot_from_urdf_str);
     }
     ~Robot() {
         dynibo_workspace_destroy(workspace_);
@@ -181,6 +301,79 @@ public:
     /** Returns the total number of links, including the root link. */
     std::size_t link_count() const {
         return dynibo_robot_link_count(robot_);
+    }
+    /** Includes fixed joints, in tree order. */
+    std::size_t model_joint_count() const {
+        return dynibo_robot_model_joint_count(robot_);
+    }
+    /** Looks up a joint by tree index, including fixed joints. */
+    JointId joint_id_at(std::size_t i) const {
+        if (i >= model_joint_count()) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "invalid joint index");
+        }
+        return JointId(i, owner_id_);
+    }
+    /** Resolves a joint by its URDF name. */
+    JointId joint_id(const std::string &name) const {
+        if (name.find('\0') != std::string::npos) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "joint name contains NUL");
+        }
+        std::size_t i{};
+        check(dynibo_robot_joint_id(robot_, name.c_str(), &i));
+        return JointId(i, owner_id_);
+    }
+    /** Returns an owned snapshot of the current geometry and topology. */
+    JointInfo joint_info(JointId id) const {
+        if (id.owner_id_ != owner_id_) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "joint belongs to another model");
+        }
+        DyniboJointInfo info{};
+        check(dynibo_joint_info(robot_, workspace_, id.index(), &info));
+        return detail::joint_info(info, link_id_at(info.parent), link_id_at(info.child));
+    }
+    /** Copies the current geometry and inertias into an editable candidate. */
+    ModelParameters parameters() const {
+        DyniboModelParameters *candidate = nullptr;
+        check(dynibo_parameters_create(robot_, workspace_, &candidate));
+        return ModelParameters(candidate, owner_id_);
+    }
+    /** Detaches this workspace from the original model on first use. */
+    void update_parameters(const ModelParameters &candidate) {
+        check(dynibo_workspace_update_parameters(workspace_, candidate.handle_.get()));
+    }
+    /** Requires a previous update_parameters() to detach the workspace. */
+    void try_update_parameters_in_place(const ModelParameters &candidate) {
+        check(dynibo_workspace_try_update_parameters_in_place(workspace_, candidate.handle_.get()));
+    }
+    /** Returns the parameter count P, ten per link including the root. */
+    std::size_t inertial_parameter_count() const {
+        return dynibo_robot_inertial_parameter_count(robot_);
+    }
+    /** Writes P standard parameters to an exactly sized buffer. */
+    void inertial_parameters_into(std::vector<double> &out) const {
+        check(dynibo_workspace_inertial_parameters(workspace_, out.data(), out.size()));
+    }
+    /** Returns standard parameters about link origins in regressor column order. */
+    std::vector<double> inertial_parameters() const {
+        std::vector<double> out(inertial_parameter_count());
+        inertial_parameters_into(out);
+        return out;
+    }
+    /** Column-major G x P matrix, excluding external loads. */
+    void inverse_dynamics_regressor_into(const std::vector<double> &q,
+                                         const std::vector<double> &qd,
+                                         const std::vector<double> &qdd, std::vector<double> &out) {
+        detail::same3(q, qd, qdd);
+        check(dynibo_inverse_dynamics_regressor(robot_, workspace_, q.data(), qd.data(), qdd.data(),
+                                                q.size(), out.data(), out.size()));
+    }
+    /** Returns the column-major G x P regressor for unloaded inverse dynamics. */
+    std::vector<double> inverse_dynamics_regressor(const std::vector<double> &q,
+                                                   const std::vector<double> &qd,
+                                                   const std::vector<double> &qdd) {
+        std::vector<double> out(generalized_count() * inertial_parameter_count());
+        inverse_dynamics_regressor_into(q, qd, qdd, out);
+        return out;
     }
     /** Resolves a UTF-8 URDF link name to a model-scoped LinkId. */
     LinkId link_id(const std::string &name) const {
@@ -385,6 +578,18 @@ public:
     }
 
 private:
+    Robot(const std::string &path, decltype(&dynibo_robot_from_urdf) load) {
+        check(load(path.c_str(), &robot_));
+        try {
+            check(dynibo_workspace_create(robot_, &workspace_));
+        } catch (...) {
+            dynibo_robot_destroy(robot_);
+            robot_ = nullptr;
+            throw;
+        }
+        owner_id_ = detail::next_owner_id();
+    }
+
     std::size_t verify_link(LinkId target) const {
         if (!robot_ || owner_id_ == 0 || target.owner_id_ != owner_id_) {
             throw Error(DYNIBO_STATUS_INVALID_ARGUMENT,
@@ -405,16 +610,14 @@ private:
 class FloatingRobot {
 public:
     /** Loads a floating-base URDF (requires positive root mass) and creates its workspace. */
-    explicit FloatingRobot(const std::string &path) {
-        check(dynibo_floating_robot_from_urdf(path.c_str(), &robot_));
-        try {
-            check(dynibo_floating_workspace_create(robot_, &workspace_));
-        } catch (...) {
-            dynibo_floating_robot_destroy(robot_);
-            robot_ = nullptr;
-            throw;
+    explicit FloatingRobot(const std::string &path)
+        : FloatingRobot(path, dynibo_floating_robot_from_urdf) {}
+    /** Parses URDF text in memory. */
+    static FloatingRobot from_urdf_str(const std::string &xml) {
+        if (xml.find('\0') != std::string::npos) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "URDF text contains NUL");
         }
-        owner_id_ = detail::next_owner_id();
+        return FloatingRobot(xml, dynibo_floating_robot_from_urdf_str);
     }
     ~FloatingRobot() {
         dynibo_floating_workspace_destroy(workspace_);
@@ -452,6 +655,83 @@ public:
     /** Returns the total number of links, including the root link. */
     std::size_t link_count() const {
         return dynibo_floating_robot_link_count(robot_);
+    }
+    /** Includes fixed joints, in tree order. */
+    std::size_t model_joint_count() const {
+        return dynibo_floating_robot_model_joint_count(robot_);
+    }
+    /** Looks up a joint by tree index, including fixed joints. */
+    JointId joint_id_at(std::size_t i) const {
+        if (i >= model_joint_count()) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "invalid joint index");
+        }
+        return JointId(i, owner_id_);
+    }
+    /** Resolves a joint by its URDF name. */
+    JointId joint_id(const std::string &name) const {
+        if (name.find('\0') != std::string::npos) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "joint name contains NUL");
+        }
+        std::size_t i{};
+        check(dynibo_floating_robot_joint_id(robot_, name.c_str(), &i));
+        return JointId(i, owner_id_);
+    }
+    /** Returns an owned snapshot of the current geometry and topology. */
+    JointInfo joint_info(JointId id) const {
+        if (id.owner_id_ != owner_id_) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "joint belongs to another model");
+        }
+        DyniboJointInfo info{};
+        check(dynibo_floating_joint_info(robot_, workspace_, id.index(), &info));
+        return detail::joint_info(info, link_id_at(info.parent), link_id_at(info.child));
+    }
+    /** Copies the current geometry and inertias into an editable candidate. */
+    ModelParameters parameters() const {
+        DyniboModelParameters *candidate = nullptr;
+        check(dynibo_floating_parameters_create(robot_, workspace_, &candidate));
+        return ModelParameters(candidate, owner_id_);
+    }
+    /** Detaches this workspace from the original model on first use. */
+    void update_parameters(const ModelParameters &candidate) {
+        check(dynibo_floating_workspace_update_parameters(workspace_, candidate.handle_.get()));
+    }
+    /** Requires a previous update_parameters() to detach the workspace. */
+    void try_update_parameters_in_place(const ModelParameters &candidate) {
+        check(dynibo_floating_workspace_try_update_parameters_in_place(workspace_,
+                                                                       candidate.handle_.get()));
+    }
+    /** Returns the parameter count P, ten per link including the root. */
+    std::size_t inertial_parameter_count() const {
+        return dynibo_floating_robot_inertial_parameter_count(robot_);
+    }
+    /** Writes P standard parameters to an exactly sized buffer. */
+    void inertial_parameters_into(std::vector<double> &out) const {
+        check(dynibo_floating_workspace_inertial_parameters(workspace_, out.data(), out.size()));
+    }
+    /** Returns standard parameters about link origins in regressor column order. */
+    std::vector<double> inertial_parameters() const {
+        std::vector<double> out(inertial_parameter_count());
+        inertial_parameters_into(out);
+        return out;
+    }
+    /** Column-major G x P matrix, excluding external loads. */
+    void inverse_dynamics_regressor_into(const BaseState &base_state, const std::vector<double> &q,
+                                         const std::vector<double> &qd,
+                                         const std::vector<double> &qdd, std::vector<double> &out) {
+        detail::same3(q, qd, qdd);
+        const auto base = base_state.native();
+        check(dynibo_floating_inverse_dynamics_regressor(robot_, workspace_, &base, q.data(),
+                                                         qd.data(), qdd.data(), q.size(),
+                                                         out.data(), out.size()));
+    }
+    /** Returns the column-major G x P regressor for unloaded inverse dynamics. */
+    std::vector<double> inverse_dynamics_regressor(const BaseState &base_state,
+                                                   const std::vector<double> &q,
+                                                   const std::vector<double> &qd,
+                                                   const std::vector<double> &qdd) {
+        std::vector<double> out(generalized_count() * inertial_parameter_count());
+        inverse_dynamics_regressor_into(base_state, q, qd, qdd, out);
+        return out;
     }
     /** Resolves a UTF-8 URDF link name to a model-scoped LinkId. */
     LinkId link_id(const std::string &name) const {
@@ -582,9 +862,9 @@ public:
         detail::same(q, qd, "qd");
         auto base = base_state.native();
         DyniboTwist out{};
-        check(dynibo_floating_forward_velocity_kinematics(
-            robot_, workspace_, &base, q.data(), qd.data(), q.size(), verify_link(target), &tool,
-            &out));
+        check(dynibo_floating_forward_velocity_kinematics(robot_, workspace_, &base, q.data(),
+                                                          qd.data(), q.size(), verify_link(target),
+                                                          &tool, &out));
         return out;
     }
     /** Computes world-frame classical acceleration at the `target` link origin. */
@@ -595,9 +875,9 @@ public:
         detail::same3(q, qd, qdd);
         auto base = base_state.native();
         DyniboTwist out{};
-        check(dynibo_floating_forward_acceleration_kinematics(
-            robot_, workspace_, &base, q.data(), qd.data(), qdd.data(), q.size(),
-            verify_link(target), &out));
+        check(dynibo_floating_forward_acceleration_kinematics(robot_, workspace_, &base, q.data(),
+                                                              qd.data(), qdd.data(), q.size(),
+                                                              verify_link(target), &out));
         return out;
     }
     /** Writes gravity (plus optional resisting loads) forces into a preallocated `G` buffer. */
@@ -671,6 +951,18 @@ public:
     }
 
 private:
+    FloatingRobot(const std::string &path, decltype(&dynibo_floating_robot_from_urdf) load) {
+        check(load(path.c_str(), &robot_));
+        try {
+            check(dynibo_floating_workspace_create(robot_, &workspace_));
+        } catch (...) {
+            dynibo_floating_robot_destroy(robot_);
+            robot_ = nullptr;
+            throw;
+        }
+        owner_id_ = detail::next_owner_id();
+    }
+
     std::size_t verify_link(LinkId target) const {
         if (!robot_ || owner_id_ == 0 || target.owner_id_ != owner_id_) {
             throw Error(DYNIBO_STATUS_INVALID_ARGUMENT,

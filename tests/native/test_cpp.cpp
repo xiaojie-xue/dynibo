@@ -23,6 +23,50 @@ void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "failed: %s\n", #x); return 1; } } while (0)
 
+template <class R, class... Prefix>
+int check_identification(R &robot, const std::vector<double> &q, const std::vector<double> &qd,
+                         const std::vector<double> &qdd, const Prefix &...prefix) {
+    const auto joint = robot.joint_id("test_joint_4");
+    CHECK(joint == robot.joint_id_at(3));
+    const auto info = robot.joint_info(joint);
+    CHECK(info.name == "test_joint_4" && info.dof_index == 3);
+    CHECK(info.child == robot.link_id("test_link_4"));
+    auto initial = robot.parameters();
+    auto params = robot.parameters();
+    auto inertia = params.link_inertial(info.child);
+    inertia.mass += 0.5;
+    params.set_link_inertial(info.child, inertia);
+    auto pi = params.inertial_parameters();
+    CHECK(pi != robot.inertial_parameters());
+    auto y = robot.inverse_dynamics_regressor(prefix..., q, qd, qdd);
+    robot.update_parameters(params);
+    const auto tau = robot.inverse_dynamics(prefix..., q, qd, qdd);
+    CHECK(y.size() == tau.size() * pi.size());
+    for (std::size_t i = 0; i < tau.size(); ++i) {
+        double v = 0;
+        for (std::size_t j = 0; j < pi.size(); ++j) v += y[j * tau.size() + i] * pi[j];
+        CHECK(std::abs(v - tau[i]) < 1e-10);
+    }
+    params.set_joint_axis(joint, {2,0,0});
+    auto origin = params.joint_origin(joint);
+    origin.translation[0] += 0.1;
+    params.set_joint_origin(joint, origin);
+    robot.try_update_parameters_in_place(params);
+    CHECK(robot.joint_info(joint).origin.translation[0] == origin.translation[0]);
+    CHECK(robot.joint_info(joint).axis == params.joint_axis(joint));
+
+    new_calls = 0;
+    count_new = true;
+    params.copy_from(initial);
+    robot.try_update_parameters_in_place(params);
+    robot.inertial_parameters_into(pi);
+    robot.inverse_dynamics_regressor_into(prefix..., q, qd, qdd, y);
+    count_new = false;
+    CHECK(new_calls == 0);
+    CHECK(pi == initial.inertial_parameters());
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc >= 2);
     try {
@@ -140,6 +184,21 @@ int main(int argc, char **argv) {
         dynibo::BaseState base;
         base.velocity.angular[0] = 0.1;
         base.acceleration.linear[1] = -0.2;
+        CHECK(check_identification(fixed, q, qd, qdd) == 0);
+        CHECK(check_identification(floating, q, qd, qdd, base) == 0);
+        {
+            auto params = fixed.parameters();
+            foreign_rejected = false;
+            try { params.set_joint_axis(floating.joint_id_at(0), {1,0,0}); }
+            catch (const dynibo::Error& e) { foreign_rejected = e.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
+            CHECK(foreign_rejected);
+            auto r = dynibo::Robot::from_urdf_str(
+                R"(<robot name="fixed"><link name="a"/><link name="b"/><joint name="mount" type="fixed"><parent link="a"/><child link="b"/></joint></robot>)");
+            CHECK(r.model_joint_count() == 1 && r.joint_count() == 0);
+            const auto mount = r.joint_id("mount");
+            CHECK(!r.joint_info(mount).dof_index && !r.parameters().joint_axis(mount));
+            CHECK(r.inverse_dynamics_regressor({}, {}, {}).empty());
+        }
         CHECK(floating.generalized_count() == floating.joint_count() + 6);
         foreign_rejected = false;
         try { static_cast<void>(floating.forward_kinematics(base, q, target)); }
