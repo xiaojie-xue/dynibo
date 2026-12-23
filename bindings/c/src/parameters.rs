@@ -41,6 +41,7 @@ pub struct DyniboLinkInertial {
     pub inertia_at_com: [f64; 9],
 }
 
+#[derive(Clone)]
 pub struct DyniboModelParameters {
     inner: ModelParameters,
     links: LinkTable,
@@ -312,6 +313,15 @@ pub unsafe extern "C" fn dynibo_floating_workspace_try_update_parameters_in_plac
             .try_update_parameters_in_place(&parameters.inner)
             .map_err(core_error)
     })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dynibo_parameters_clone(
+    source: *const DyniboModelParameters,
+    out: *mut *mut DyniboModelParameters,
+) -> DyniboStatus {
+    let create = || unsafe { required_ref(source, "source") }.cloned();
+    unsafe { create_handle(out, create) }
 }
 
 #[unsafe(no_mangle)]

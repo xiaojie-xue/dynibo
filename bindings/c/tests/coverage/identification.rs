@@ -15,6 +15,53 @@ fn fixture_xml() -> CString {
 }
 
 #[test]
+fn cloned_candidate_retains_edits_and_scope_after_source_destruction() {
+    unsafe {
+        let handles = Handles::new();
+        let mut source = ptr::null_mut();
+        let mut trial = ptr::null_mut();
+        assert_eq!(
+            dynibo_parameters_create(handles.fixed, handles.fixed_workspace, &mut source),
+            Ok
+        );
+        assert_eq!(
+            dynibo_parameters_clone(source, ptr::null_mut()),
+            InvalidArgument
+        );
+        assert_eq!(
+            dynibo_parameters_clone(ptr::null(), &mut trial),
+            InvalidArgument
+        );
+        assert!(trial.is_null());
+        assert_eq!(
+            dynibo_parameters_set_joint_axis(source, 0, &[1., 0., 0.]),
+            Ok
+        );
+        assert_eq!(dynibo_parameters_clone(source, &mut trial), Ok);
+        assert_ne!(trial, source);
+        assert_eq!(
+            dynibo_parameters_set_joint_axis(source, 0, &[0., 1., 0.]),
+            Ok
+        );
+        dynibo_parameters_destroy(source);
+        let mut axis = [0.; 3];
+        assert_eq!(dynibo_parameters_joint_axis(trial, 0, &mut axis), Ok);
+        assert_eq!(axis, [1., 0., 0.]);
+        assert_eq!(
+            dynibo_workspace_update_parameters(handles.fixed_workspace, trial),
+            Ok
+        );
+        drop(handles);
+        let mut saved = ptr::null_mut();
+        assert_eq!(dynibo_parameters_clone(trial, &mut saved), Ok);
+        dynibo_parameters_destroy(trial);
+        assert_eq!(dynibo_parameters_joint_axis(saved, 0, &mut axis), Ok);
+        assert_eq!(axis, [1., 0., 0.]);
+        dynibo_parameters_destroy(saved);
+    }
+}
+
+#[test]
 fn candidates_detach_only_the_updated_workspace() {
     unsafe {
         let mut r = ptr::null_mut();

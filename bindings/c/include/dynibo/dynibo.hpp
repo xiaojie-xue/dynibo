@@ -131,6 +131,20 @@ struct JointInfo {
 /** Independent, move-only candidate. Changes take effect on update_parameters(). */
 class ModelParameters {
 public:
+    /** Allocates an independent candidate including all uncommitted edits. */
+    ModelParameters clone() const {
+        DyniboModelParameters *out = nullptr;
+        check(dynibo_parameters_clone(handle_.get(), &out));
+        return ModelParameters(out, owner_id_);
+    }
+    /** Borrows the candidate for C calls. Never destroy it or retain it across a move. */
+    DyniboModelParameters *native_handle() noexcept {
+        return handle_.get();
+    }
+    /** Borrows the candidate for read-only C calls. */
+    const DyniboModelParameters *native_handle() const noexcept {
+        return handle_.get();
+    }
     /** Restores a candidate from the same model without reallocating. */
     void copy_from(const ModelParameters &source) {
         check(dynibo_parameters_copy_from(handle_.get(), source.handle_.get()));

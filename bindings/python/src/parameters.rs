@@ -140,6 +140,14 @@ pub(super) struct PyModelParameters {
 
 #[pymethods]
 impl PyModelParameters {
+    /// Create an independent candidate including all uncommitted edits.
+    fn copy(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            links: self.links.clone(),
+        }
+    }
+
     fn copy_from(slf: &Bound<'_, Self>, source: &Bound<'_, Self>) -> PyResult<()> {
         // Check identity before PyO3 borrows the same object twice.
         if slf.is(source) {

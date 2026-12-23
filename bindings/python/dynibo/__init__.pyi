@@ -302,6 +302,8 @@ class LinkInertial:
 
 class ModelParameters:
     """Editable snapshot from robot.parameters(). Edits are absolute."""
+    def copy(self) -> ModelParameters:
+        """Create an independent candidate including all uncommitted edits."""
     def copy_from(self, source: ModelParameters) -> None:
         """Restore a candidate of the same model without allocating native arrays."""
     def joint_origin(self, joint: JointId) -> Pose: ...

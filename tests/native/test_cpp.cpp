@@ -36,6 +36,16 @@ int check_identification(R &robot, const std::vector<double> &q, const std::vect
     auto inertia = params.link_inertial(info.child);
     inertia.mass += 0.5;
     params.set_link_inertial(info.child, inertia);
+    auto trial = params.clone();
+    CHECK(trial.native_handle() != params.native_handle());
+    CHECK(trial.inertial_parameters() == params.inertial_parameters());
+    CHECK(dynibo_parameters_inertial_parameter_count(std::as_const(trial).native_handle()) ==
+          robot.inertial_parameter_count());
+    trial.set_joint_axis(joint, {1, 0, 0});
+    CHECK(trial.joint_axis(joint) != params.joint_axis(joint));
+    params.copy_from(trial);
+    CHECK(params.joint_axis(joint) == trial.joint_axis(joint));
+    params.set_joint_axis(joint, info.axis.value());
     auto pi = params.inertial_parameters();
     CHECK(pi != robot.inertial_parameters());
     auto y = robot.inverse_dynamics_regressor(prefix..., q, qd, qdd);

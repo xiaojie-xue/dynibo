@@ -223,6 +223,9 @@ DYNIBO_API DyniboStatus dynibo_floating_workspace_inertial_parameters(const Dyni
 /** Writes the G x P inverse dynamics regressor, column-major, without external loads. */
 DYNIBO_API DyniboStatus dynibo_floating_inverse_dynamics_regressor(const DyniboFloatingRobot *robot, DyniboFloatingWorkspace *workspace, const DyniboBaseState *base, const double *q, const double *qd, const double *qdd, size_t joint_count, double *output, size_t output_len);
 
+/** Copies all edits into an independent candidate of the same model scope.
+ * Writes an owned handle or null on failure. Release it with dynibo_parameters_destroy. */
+DYNIBO_API DyniboStatus dynibo_parameters_clone(const DyniboModelParameters *source, DyniboModelParameters **output);
 /** Releases an owned candidate. Null is accepted. */
 DYNIBO_API void dynibo_parameters_destroy(DyniboModelParameters *parameters);
 /** Restores values from another candidate of the same model without allocation. */

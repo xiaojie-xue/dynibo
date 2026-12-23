@@ -48,6 +48,25 @@ class IdentificationTests(unittest.TestCase):
                 self.assertNotEqual(before, robot.joint_info(joint))
                 self.assertEqual(before, sibling.joint_info(joint))
 
+    def test_copy_preserves_pending_edits_without_sharing_values(self):
+        for cls in ROBOTS:
+            with self.subTest(cls=cls), cls(URDF) as robot:
+                joint = robot.joint_id_at(0)
+                link = robot.joint_info(joint).child
+                source = robot.parameters()
+                source.set_joint_axis(joint, (1, 0, 0))
+                trial = source.copy()
+                self.assertEqual(trial.joint_axis(joint), (1, 0, 0))
+                source.set_joint_axis(joint, (0, 1, 0))
+                original = source.link_inertial(link)
+                trial.set_link_inertial(link, dynibo.LinkInertial(1, np.zeros(3), np.eye(3)))
+                self.assertEqual(source.link_inertial(link), original)
+                robot.try_update_parameters_in_place(trial)
+                self.assertEqual(robot.joint_info(joint).axis, (1, 0, 0))
+                robot.close()
+                del source
+                self.assertEqual(trial.link_inertial(link).mass, 1)
+
     def test_regression_and_candidate_updates(self):
         q, qd, qdd = (np.asarray(reference(k)) for k in ("q", "qd", "qdd"))
         for cls in ROBOTS:
