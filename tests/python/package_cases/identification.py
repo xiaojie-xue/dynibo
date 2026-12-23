@@ -30,6 +30,7 @@ class IdentificationTests(unittest.TestCase):
             with self.subTest(cls=cls), cls(URDF) as robot, robot.fork() as sibling:
                 joint = robot.joint_id("test_joint_2")
                 before = robot.joint_info(joint)
+                self.assertEqual(robot.model_joint_count, sibling.model_joint_count)
                 self.assertEqual(before, robot.joint_info(joint))
                 self.assertEqual(before, sibling.joint_info(joint))
                 self.assertNotEqual(before, robot.joint_info(robot.joint_id_at(0)))
@@ -150,6 +151,8 @@ class IdentificationTests(unittest.TestCase):
                         other.link_id("mount"), params.link_inertial(info.child)
                     )
                 robot.close()
+                with self.assertRaises(RuntimeError):
+                    _ = robot.model_joint_count
                 with self.assertRaises(RuntimeError):
                     robot.inertial_parameters()
                 with self.assertRaises(RuntimeError):

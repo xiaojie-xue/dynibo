@@ -1,6 +1,6 @@
 //! Python FloatingRobot interface, keeping the class layout and construction local.
 use crate::arrays::{
-    prepare_input, require_same_length, run_with_loads_and_output, run_with_output,
+    prepare_input, regressor_len, require_same_length, run_with_loads_and_output, run_with_output,
     validate_output, write_poses,
 };
 use crate::calculation::{
@@ -30,6 +30,7 @@ pub(super) struct PyFloatingRobot {
     closed: AtomicBool,
     name: String,
     joint_count: usize,
+    model_joint_count: usize,
     generalized_count: usize,
     link_count: usize,
     links: LinkTable,
@@ -49,6 +50,7 @@ impl PyFloatingRobot {
         Self {
             name: robot.name().to_owned(),
             joint_count: robot.joint_count(),
+            model_joint_count: robot.model_joint_count(),
             generalized_count,
             link_count,
             links,
@@ -78,8 +80,9 @@ impl PyFloatingRobot {
     }
 
     #[getter]
-    fn model_joint_count(&self, py: Python<'_>) -> PyResult<usize> {
-        with_robot(&self.inner, py, |robot| Ok(robot.model_joint_count()))
+    fn model_joint_count(&self) -> PyResult<usize> {
+        ensure_open(&self.closed)?;
+        Ok(self.model_joint_count)
     }
 
     fn joint_id(&self, py: Python<'_>, name: &str) -> PyResult<PyJointId> {
@@ -167,6 +170,7 @@ impl PyFloatingRobot {
                 closed: AtomicBool::new(false),
                 name: self.name.clone(),
                 joint_count: self.joint_count,
+                model_joint_count: self.model_joint_count,
                 generalized_count: self.generalized_count,
                 link_count: self.link_count,
                 links: self.links.clone(),
@@ -435,7 +439,7 @@ impl PyFloatingRobot {
         let qdd = prepare_input(qdd)?;
         require_same_length(q.as_slice(), qd.as_slice(), "qd")?;
         require_same_length(q.as_slice(), qdd.as_slice(), "qdd")?;
-        let output = validate_output(self.generalized_count * columns, out)?;
+        let output = validate_output(regressor_len(self.generalized_count, columns)?, out)?;
         let (q, qd, qdd) = (q.into_vec(), qd.into_vec(), qdd.into_vec());
         run_with_output(py, &self.inner, output, |state, scratch| {
             state

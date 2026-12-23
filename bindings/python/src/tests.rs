@@ -114,3 +114,13 @@ fn poisoned_locks_report_python_errors_for_calculation_and_close() {
         }
     });
 }
+
+#[test]
+fn regressor_allocation_checks_element_and_byte_overflow() {
+    use super::arrays::regressor_len;
+    let limit = isize::MAX as usize / size_of::<f64>();
+    assert_eq!(regressor_len(0, 10).unwrap(), 0);
+    assert_eq!(regressor_len(1, limit).unwrap(), limit);
+    assert!(regressor_len(1, limit + 1).is_err());
+    assert!(regressor_len(usize::MAX, 10).is_err());
+}

@@ -324,11 +324,8 @@ public:
     }
     /** Returns an owned snapshot of the current geometry and topology. */
     JointInfo joint_info(JointId id) const {
-        if (id.owner_id_ != owner_id_) {
-            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "joint belongs to another model");
-        }
         DyniboJointInfo info{};
-        check(dynibo_joint_info(robot_, workspace_, id.index(), &info));
+        check(dynibo_joint_info(robot_, workspace_, verify_joint(id), &info));
         return detail::joint_info(info, link_id_at(info.parent), link_id_at(info.child));
     }
     /** Copies the current geometry and inertias into an editable candidate. */
@@ -590,6 +587,14 @@ private:
         owner_id_ = detail::next_owner_id();
     }
 
+    std::size_t verify_joint(JointId target) const {
+        if (!robot_ || owner_id_ == 0 || target.owner_id_ != owner_id_) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT,
+                        "joint identifier does not belong to this robot model");
+        }
+        return target.index_;
+    }
+
     std::size_t verify_link(LinkId target) const {
         if (!robot_ || owner_id_ == 0 || target.owner_id_ != owner_id_) {
             throw Error(DYNIBO_STATUS_INVALID_ARGUMENT,
@@ -678,11 +683,8 @@ public:
     }
     /** Returns an owned snapshot of the current geometry and topology. */
     JointInfo joint_info(JointId id) const {
-        if (id.owner_id_ != owner_id_) {
-            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT, "joint belongs to another model");
-        }
         DyniboJointInfo info{};
-        check(dynibo_floating_joint_info(robot_, workspace_, id.index(), &info));
+        check(dynibo_floating_joint_info(robot_, workspace_, verify_joint(id), &info));
         return detail::joint_info(info, link_id_at(info.parent), link_id_at(info.child));
     }
     /** Copies the current geometry and inertias into an editable candidate. */
@@ -961,6 +963,14 @@ private:
             throw;
         }
         owner_id_ = detail::next_owner_id();
+    }
+
+    std::size_t verify_joint(JointId target) const {
+        if (!robot_ || owner_id_ == 0 || target.owner_id_ != owner_id_) {
+            throw Error(DYNIBO_STATUS_INVALID_ARGUMENT,
+                        "joint identifier does not belong to this robot model");
+        }
+        return target.index_;
     }
 
     std::size_t verify_link(LinkId target) const {

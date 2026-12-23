@@ -274,6 +274,8 @@ int main(int argc, char **argv) {
         try { static_cast<void>(floating.mass_matrix(base, short_q)); } catch (const dynibo::Error& error) { invalid_length = error.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
         CHECK(invalid_length);
 
+        const auto fixed_joint = fixed.joint_id_at(0);
+        const auto floating_joint = floating.joint_id_at(0);
         dynibo::Robot moved_fixed(std::move(fixed));
         dynibo::Robot assigned_fixed(argv[1]);
         assigned_fixed = std::move(moved_fixed);
@@ -283,6 +285,17 @@ int main(int argc, char **argv) {
         dynibo::FloatingRobot assigned_floating(argv[1]);
         assigned_floating = std::move(moved_floating);
         CHECK(assigned_floating.generalized_count() == q.size() + 6);
+        CHECK(assigned_fixed.joint_info(fixed_joint).dof_index == 0);
+        CHECK(assigned_floating.joint_info(floating_joint).dof_index == 0);
+        const auto rejects_joint = [](const auto &robot, dynibo::JointId id) {
+            try { static_cast<void>(robot.joint_info(id)); }
+            catch (const dynibo::Error &e) { return e.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
+            return false;
+        };
+        CHECK(rejects_joint(fixed, fixed_joint));
+        CHECK(rejects_joint(floating, floating_joint));
+        CHECK(rejects_joint(assigned_fixed, floating_joint));
+        CHECK(rejects_joint(assigned_floating, fixed_joint));
         static_cast<void>(assigned_floating.forward_kinematics(base, q, floating_target));
 
         // LinkIds from a destroyed robot must remain rejected even if a new robot reuses memory.
