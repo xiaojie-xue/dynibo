@@ -25,6 +25,28 @@ XML = URDF.read_text(encoding="utf-8").replace(
 
 
 class IdentificationTests(unittest.TestCase):
+    def test_self_copy_numpy_inputs_and_joint_snapshot_equality(self):
+        for cls in ROBOTS:
+            with self.subTest(cls=cls), cls(URDF) as robot, robot.fork() as sibling:
+                joint = robot.joint_id("test_joint_2")
+                before = robot.joint_info(joint)
+                self.assertEqual(before, robot.joint_info(joint))
+                self.assertEqual(before, sibling.joint_info(joint))
+                self.assertNotEqual(before, robot.joint_info(robot.joint_id_at(0)))
+                with cls(URDF) as other:
+                    self.assertNotEqual(before, other.joint_info(other.joint_id(before.name)))
+
+                params = robot.parameters()
+                params.set_joint_axis(joint, np.array([2.0, 0.0, 0.0]))
+                inertia = dynibo.LinkInertial(2.0, np.zeros(3), np.eye(3))
+                params.set_link_inertial(before.child, inertia)
+                self.assertIsNone(params.copy_from(params))
+                self.assertEqual(params.link_inertial(before.child), inertia)
+                self.assertEqual(params.joint_axis(joint), (1.0, 0.0, 0.0))
+                robot.update_parameters(params)
+                self.assertNotEqual(before, robot.joint_info(joint))
+                self.assertEqual(before, sibling.joint_info(joint))
+
     def test_regression_and_candidate_updates(self):
         q, qd, qdd = (np.asarray(reference(k)) for k in ("q", "qd", "qdd"))
         for cls in ROBOTS:

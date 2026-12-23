@@ -28,7 +28,7 @@ pub(super) struct PyJointId {
 }
 
 /// Immutable snapshot of the joint at the time of the query.
-#[pyclass(name = "JointInfo", module = "dynibo", frozen)]
+#[pyclass(name = "JointInfo", module = "dynibo", frozen, eq)]
 pub(super) struct PyJointInfo {
     #[pyo3(get)]
     name: String,
@@ -43,6 +43,19 @@ pub(super) struct PyJointInfo {
     links: LinkTable,
     parent: usize,
     child: usize,
+}
+
+impl PartialEq for PyJointInfo {
+    fn eq(&self, other: &Self) -> bool {
+        self.links.same_model(&other.links)
+            && self.parent == other.parent
+            && self.child == other.child
+            && self.name == other.name
+            && self.joint_type == other.joint_type
+            && self.dof_index == other.dof_index
+            && self.origin == other.origin
+            && self.axis == other.axis
+    }
 }
 
 impl PyJointInfo {
@@ -127,8 +140,16 @@ pub(super) struct PyModelParameters {
 
 #[pymethods]
 impl PyModelParameters {
-    fn copy_from(&mut self, source: PyRef<'_, Self>) -> PyResult<()> {
-        self.inner.copy_from(&source.inner).map_err(core_error)
+    fn copy_from(slf: &Bound<'_, Self>, source: &Bound<'_, Self>) -> PyResult<()> {
+        // Check identity before PyO3 borrows the same object twice.
+        if slf.is(source) {
+            return Ok(());
+        }
+        let source = source.try_borrow()?;
+        slf.try_borrow_mut()?
+            .inner
+            .copy_from(&source.inner)
+            .map_err(core_error)
     }
 
     #[getter]
