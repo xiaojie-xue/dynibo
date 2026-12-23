@@ -1220,3 +1220,6 @@ fn workspace_base_frame_and_gravity_are_workspace_scoped_and_validated() {
         );
     }
 }
+
+#[path = "coverage/identification.rs"]
+mod identification;

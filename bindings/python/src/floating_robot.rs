@@ -1,6 +1,6 @@
 //! Python FloatingRobot interface, keeping the class layout and construction local.
 use crate::arrays::{
-    prepare_input, require_same_length, run_with_loads_and_output, run_with_output,
+    prepare_input, regressor_len, require_same_length, run_with_loads_and_output, run_with_output,
     validate_output, write_poses,
 };
 use crate::calculation::{
@@ -8,6 +8,7 @@ use crate::calculation::{
 };
 use crate::errors::core_error;
 use crate::loads::{PyLoadBuffer, make_py_link_id, target_link};
+use crate::parameters::{PyJointId, PyJointInfo, PyModelParameters};
 use crate::values::{PyBaseState, PyPose, PyTwist};
 use dynibo::{FloatingRobot as CoreFloatingRobot, Frame};
 use dynibo_binding_support::LinkTable;
@@ -29,6 +30,7 @@ pub(super) struct PyFloatingRobot {
     closed: AtomicBool,
     name: String,
     joint_count: usize,
+    model_joint_count: usize,
     generalized_count: usize,
     link_count: usize,
     links: LinkTable,
@@ -36,19 +38,25 @@ pub(super) struct PyFloatingRobot {
 
 impl PyFloatingRobot {
     fn load(path: PathBuf) -> PyResult<Self> {
-        let robot = CoreFloatingRobot::from_urdf(path).map_err(core_error)?;
+        Ok(Self::from_core(
+            CoreFloatingRobot::from_urdf(path).map_err(core_error)?,
+        ))
+    }
+
+    fn from_core(robot: CoreFloatingRobot) -> Self {
         let links = LinkTable::from_floating_robot(&robot);
         let link_count = robot.link_count();
         let generalized_count = robot.generalized_count();
-        Ok(Self {
+        Self {
             name: robot.name().to_owned(),
             joint_count: robot.joint_count(),
+            model_joint_count: robot.model_joint_count(),
             generalized_count,
             link_count,
             links,
             closed: AtomicBool::new(false),
             inner: Mutex::new(Some(Calculation::new(robot, link_count, generalized_count))),
-        })
+        }
     }
 }
 
@@ -64,6 +72,93 @@ impl PyFloatingRobot {
         Self::load(path)
     }
 
+    #[classmethod]
+    fn from_urdf_str(_class: &Bound<'_, PyType>, xml: &str) -> PyResult<Self> {
+        Ok(Self::from_core(
+            CoreFloatingRobot::from_urdf_str(xml).map_err(core_error)?,
+        ))
+    }
+
+    #[getter]
+    fn model_joint_count(&self) -> PyResult<usize> {
+        ensure_open(&self.closed)?;
+        Ok(self.model_joint_count)
+    }
+
+    fn joint_id(&self, py: Python<'_>, name: &str) -> PyResult<PyJointId> {
+        with_robot(&self.inner, py, |robot| {
+            let inner = robot.joint_id(name).map_err(core_error)?;
+            let info = robot.joint_info(inner).expect("joint from this robot");
+            let index = self.links.index_of(info.child).expect("joint child") - 1;
+            Ok(PyJointId { inner, index })
+        })
+    }
+
+    fn joint_id_at(&self, py: Python<'_>, index: usize) -> PyResult<PyJointId> {
+        with_robot(&self.inner, py, |robot| {
+            let inner = robot.joint_id_at(index).map_err(core_error)?;
+            Ok(PyJointId { inner, index })
+        })
+    }
+
+    fn joint_info(&self, py: Python<'_>, joint: PyRef<'_, PyJointId>) -> PyResult<PyJointInfo> {
+        with_robot(&self.inner, py, |robot| {
+            let info = robot.joint_info(joint.inner).map_err(core_error)?;
+            Ok(PyJointInfo::new(info, &self.links))
+        })
+    }
+
+    fn parameters(&self, py: Python<'_>) -> PyResult<PyModelParameters> {
+        with_robot(&self.inner, py, |robot| {
+            Ok(PyModelParameters {
+                inner: robot.parameters(),
+                links: self.links.clone(),
+            })
+        })
+    }
+
+    fn update_parameters(
+        &self,
+        py: Python<'_>,
+        parameters: PyRef<'_, PyModelParameters>,
+    ) -> PyResult<()> {
+        with_robot(&self.inner, py, |robot| {
+            robot
+                .update_parameters(&parameters.inner)
+                .map_err(core_error)
+        })
+    }
+
+    fn try_update_parameters_in_place(
+        &self,
+        py: Python<'_>,
+        parameters: PyRef<'_, PyModelParameters>,
+    ) -> PyResult<()> {
+        with_robot(&self.inner, py, |robot| {
+            robot
+                .try_update_parameters_in_place(&parameters.inner)
+                .map_err(core_error)
+        })
+    }
+
+    #[getter]
+    fn inertial_parameter_count(&self) -> PyResult<usize> {
+        ensure_open(&self.closed)?;
+        Ok(self.link_count * dynibo::INERTIAL_PARAMETERS_PER_LINK)
+    }
+
+    #[pyo3(signature = (out=None))]
+    fn inertial_parameters<'py>(
+        &self,
+        py: Python<'py>,
+        out: Option<Bound<'py, PyArray1<f64>>>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let output = validate_output(self.inertial_parameter_count()?, out)?;
+        run_with_output(py, &self.inner, output, |state, scratch| {
+            state.robot.inertial_parameters(scratch)
+        })
+    }
+
     fn fork(&self, py: Python<'_>) -> PyResult<Self> {
         with_robot(&self.inner, py, |robot| {
             Ok(Self {
@@ -75,6 +170,7 @@ impl PyFloatingRobot {
                 closed: AtomicBool::new(false),
                 name: self.name.clone(),
                 joint_count: self.joint_count,
+                model_joint_count: self.model_joint_count,
                 generalized_count: self.generalized_count,
                 link_count: self.link_count,
                 links: self.links.clone(),
@@ -323,6 +419,33 @@ impl PyFloatingRobot {
             output,
             |robot, loads, scratch| robot.gravity(&base, &q, loads, scratch),
         )
+    }
+
+    #[pyo3(signature = (base, q, qd, qdd, out=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn inverse_dynamics_regressor<'py>(
+        &self,
+        py: Python<'py>,
+        base: PyRef<'py, PyBaseState>,
+        q: &Bound<'py, PyAny>,
+        qd: &Bound<'py, PyAny>,
+        qdd: &Bound<'py, PyAny>,
+        out: Option<Bound<'py, PyArray1<f64>>>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let columns = self.inertial_parameter_count()?;
+        let base = base.to_core()?;
+        let q = prepare_input(q)?;
+        let qd = prepare_input(qd)?;
+        let qdd = prepare_input(qdd)?;
+        require_same_length(q.as_slice(), qd.as_slice(), "qd")?;
+        require_same_length(q.as_slice(), qdd.as_slice(), "qdd")?;
+        let output = validate_output(regressor_len(self.generalized_count, columns)?, out)?;
+        let (q, qd, qdd) = (q.into_vec(), qd.into_vec(), qdd.into_vec());
+        run_with_output(py, &self.inner, output, |state, scratch| {
+            state
+                .robot
+                .inverse_dynamics_regressor(&base, &q, &qd, &qdd, scratch)
+        })
     }
 
     #[pyo3(signature = (base, q, qd, qdd, loads=None, out=None))]

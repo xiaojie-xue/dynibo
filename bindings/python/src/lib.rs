@@ -5,6 +5,7 @@ mod calculation;
 mod errors;
 mod floating_robot;
 mod loads;
+mod parameters;
 mod robot;
 mod values;
 
@@ -28,6 +29,10 @@ fn _dynibo(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyLoad>()?;
     module.add_class::<PyLoadBuffer>()?;
     module.add_class::<PyIkOptions>()?;
+    module.add_class::<parameters::PyJointId>()?;
+    module.add_class::<parameters::PyJointInfo>()?;
+    module.add_class::<parameters::PyLinkInertial>()?;
+    module.add_class::<parameters::PyModelParameters>()?;
     module.add_class::<PyRobot>()?;
     module.add_class::<PyFloatingRobot>()?;
     module.add("DyniboError", py.get_type::<DyniboError>())?;

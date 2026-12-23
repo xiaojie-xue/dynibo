@@ -56,6 +56,31 @@ pub(super) fn call(f: impl FnOnce() -> CResult<()>) -> DyniboStatus {
     }
 }
 /// # Safety
+/// Non-null storage must be aligned and exclusively writable for one T.
+/// The caller need not initialize it before the call.
+pub(super) unsafe fn write_output<T>(out: *mut T, value: T) -> CResult<()> {
+    if out.is_null() {
+        return Err(invalid("output must not be null"));
+    }
+    unsafe { out.write(value) };
+    Ok(())
+}
+
+/// # Safety
+/// A non-null output must be exclusively writable for a single pointer.
+pub(super) unsafe fn create_handle<T>(
+    output: *mut *mut T,
+    create: impl FnOnce() -> CResult<T>,
+) -> DyniboStatus {
+    call(|| {
+        unsafe { write_output(output, std::ptr::null_mut()) }?;
+        let value = create()?;
+        unsafe { output.write(Box::into_raw(Box::new(value))) };
+        Ok(())
+    })
+}
+
+/// # Safety
 /// A non-null pointer must be aligned and point to an initialized `T` that is
 /// readable and not mutated for the entire returned lifetime `'a`.
 pub(super) unsafe fn required_ref<'a, T>(p: *const T, n: &str) -> CResult<&'a T> {

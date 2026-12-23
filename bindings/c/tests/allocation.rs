@@ -105,9 +105,44 @@ fn fixed_base_abi_hot_paths_do_not_allocate() {
         let mut output = [0.0; 4];
         let mut poses = vec![DyniboPose::default(); dynibo_c::dynibo_robot_link_count(robot)];
 
+        let mut parameters = ptr::null_mut();
+        assert_eq!(
+            dynibo_c::dynibo_parameters_create(robot, workspace, &mut parameters),
+            DyniboStatus::Ok
+        );
+        assert_eq!(
+            dynibo_c::dynibo_workspace_update_parameters(workspace, parameters),
+            DyniboStatus::Ok
+        );
+        let columns = dynibo_c::dynibo_robot_inertial_parameter_count(robot);
+        let mut pi = vec![0.; columns];
+        let mut y = vec![0.; columns * n];
+
         reset_allocation_count();
         set_counting(true);
         for _ in 0..10 {
+            assert_eq!(
+                dynibo_c::dynibo_workspace_try_update_parameters_in_place(workspace, parameters),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_c::dynibo_workspace_inertial_parameters(workspace, pi.as_mut_ptr(), columns),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_c::dynibo_inverse_dynamics_regressor(
+                    robot,
+                    workspace,
+                    q.as_ptr(),
+                    qd.as_ptr(),
+                    qdd.as_ptr(),
+                    n,
+                    y.as_mut_ptr(),
+                    y.len()
+                ),
+                DyniboStatus::Ok
+            );
+
             assert_eq!(
                 dynibo_c::dynibo_forward_kinematics_all(
                     robot,
@@ -180,6 +215,7 @@ fn fixed_base_abi_hot_paths_do_not_allocate() {
         }
         set_counting(false);
         assert_eq!(allocation_count(), 0);
+        dynibo_c::dynibo_parameters_destroy(parameters);
 
         dynibo_workspace_destroy(workspace);
         dynibo_robot_destroy(robot);
@@ -187,7 +223,7 @@ fn fixed_base_abi_hot_paths_do_not_allocate() {
 }
 
 #[test]
-fn floating_base_abi_forward_dynamics_does_not_allocate() {
+fn floating_base_abi_hot_paths_do_not_allocate() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("tests/data/floating_arm.urdf");
@@ -258,9 +294,51 @@ fn floating_base_abi_forward_dynamics_does_not_allocate() {
             DyniboStatus::Ok
         );
 
+        let mut parameters = ptr::null_mut();
+        assert_eq!(
+            dynibo_c::dynibo_floating_parameters_create(robot, workspace, &mut parameters),
+            DyniboStatus::Ok
+        );
+        assert_eq!(
+            dynibo_c::dynibo_floating_workspace_update_parameters(workspace, parameters),
+            DyniboStatus::Ok
+        );
+        let columns = dynibo_c::dynibo_floating_robot_inertial_parameter_count(robot);
+        let mut pi = vec![0.; columns];
+        let mut y = vec![0.; columns * generalized_count];
+
         reset_allocation_count();
         set_counting(true);
         for _ in 0..10 {
+            assert_eq!(
+                dynibo_c::dynibo_floating_workspace_try_update_parameters_in_place(
+                    workspace, parameters
+                ),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_c::dynibo_floating_workspace_inertial_parameters(
+                    workspace,
+                    pi.as_mut_ptr(),
+                    columns
+                ),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_c::dynibo_floating_inverse_dynamics_regressor(
+                    robot,
+                    workspace,
+                    &base,
+                    q.as_ptr(),
+                    qd.as_ptr(),
+                    qdd.as_ptr(),
+                    n,
+                    y.as_mut_ptr(),
+                    y.len()
+                ),
+                DyniboStatus::Ok
+            );
+
             assert_eq!(
                 dynibo_c::dynibo_floating_forward_kinematics_all(
                     robot,
@@ -293,8 +371,84 @@ fn floating_base_abi_forward_dynamics_does_not_allocate() {
         }
         set_counting(false);
         assert_eq!(allocation_count(), 0);
+        dynibo_c::dynibo_parameters_destroy(parameters);
 
         dynibo_floating_workspace_destroy(workspace);
         dynibo_floating_robot_destroy(robot);
+    }
+}
+
+#[test]
+fn candidate_edits_restore_and_export_without_allocating() {
+    use dynibo_c::{
+        DyniboLinkInertial, dynibo_parameters_clone, dynibo_parameters_copy_from,
+        dynibo_parameters_create, dynibo_parameters_destroy, dynibo_parameters_inertial_parameters,
+        dynibo_parameters_link_inertial, dynibo_parameters_set_joint_axis,
+        dynibo_parameters_set_joint_origin, dynibo_parameters_set_link_inertial,
+        dynibo_robot_inertial_parameter_count,
+    };
+    let xml = CString::new(include_str!("../../../tests/data/test_arm.urdf")).unwrap();
+    unsafe {
+        let mut robot = ptr::null_mut();
+        let mut workspace = ptr::null_mut();
+        let mut nominal = ptr::null_mut();
+        let mut trial = ptr::null_mut();
+        assert_eq!(
+            dynibo_c::dynibo_robot_from_urdf_str(xml.as_ptr(), &mut robot),
+            DyniboStatus::Ok
+        );
+        assert_eq!(
+            dynibo_workspace_create(robot, &mut workspace),
+            DyniboStatus::Ok
+        );
+        assert_eq!(
+            dynibo_parameters_create(robot, workspace, &mut nominal),
+            DyniboStatus::Ok
+        );
+        assert_eq!(
+            dynibo_parameters_clone(nominal, &mut trial),
+            DyniboStatus::Ok
+        );
+        let mut pi = vec![0.; dynibo_robot_inertial_parameter_count(robot)];
+        let mut origin = DyniboPose::default();
+        let mut inertia = DyniboLinkInertial::default();
+        assert_eq!(
+            dynibo_parameters_link_inertial(nominal, 1, &mut inertia),
+            DyniboStatus::Ok
+        );
+
+        reset_allocation_count();
+        set_counting(true);
+        for i in 1..=10 {
+            origin.translation[0] = f64::from(i) * 0.001;
+            inertia.mass += 0.05;
+            assert_eq!(
+                dynibo_parameters_copy_from(trial, nominal),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_parameters_set_joint_origin(trial, 0, &origin),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_parameters_set_joint_axis(trial, 0, &[1., 2., 3.]),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_parameters_set_link_inertial(trial, 1, &inertia),
+                DyniboStatus::Ok
+            );
+            assert_eq!(
+                dynibo_parameters_inertial_parameters(trial, pi.as_mut_ptr(), pi.len()),
+                DyniboStatus::Ok
+            );
+            assert_eq!(pi[10], inertia.mass);
+        }
+        set_counting(false);
+        assert_eq!(allocation_count(), 0);
+        dynibo_parameters_destroy(trial);
+        dynibo_parameters_destroy(nominal);
+        dynibo_workspace_destroy(workspace);
+        dynibo_robot_destroy(robot);
     }
 }

@@ -31,6 +31,7 @@ class BindingContractTests(unittest.TestCase):
                     "gravity": (q,),
                     "velocity_product_forces": (q, qd),
                     "inverse_dynamics": (q, qd, qdd),
+                    "inverse_dynamics_regressor": (q, qd, qdd),
                     "forward_dynamics": (q, qd, forces),
                 }
                 if robot_type is dynibo.Robot:
@@ -106,6 +107,7 @@ class BindingContractTests(unittest.TestCase):
                     "gravity": (q,),
                     "velocity_product_forces": (q, qd),
                     "inverse_dynamics": (q, qd, qdd),
+                    "inverse_dynamics_regressor": (q, qd, qdd),
                     "forward_dynamics": (q, qd, forces),
                 }
                 if robot_type is dynibo.Robot:
@@ -149,6 +151,16 @@ class BindingContractTests(unittest.TestCase):
                         np.testing.assert_array_equal(out, 123.0)
                         self.assertIs(robot.inverse_dynamics(*prefix, q, q, q, out=out), out)
                         np.testing.assert_allclose(out, expected, atol=1.0e-11, rtol=1.0e-10)
+
+                with self.subTest(robot=robot_type.__name__, operation="inverse_dynamics_regressor"):
+                    regressor = robot.inverse_dynamics_regressor
+                    expected_y = regressor(*prefix, q, q, q)
+                    y = np.full_like(expected_y, 123.0)
+                    with self.assertRaises(dynibo.SolverError):
+                        regressor(*prefix, q, huge_velocity, q, out=y)
+                    np.testing.assert_array_equal(y, 123.0)
+                    self.assertIs(regressor(*prefix, q, q, q, out=y), y)
+                    np.testing.assert_allclose(y, expected_y, atol=1.0e-11, rtol=1.0e-10)
 
     def test_constructors_and_lifecycle(self) -> None:
         for robot_type in (dynibo.Robot, dynibo.FloatingRobot):
@@ -209,6 +221,7 @@ class BindingContractTests(unittest.TestCase):
                             "gravity": (q,),
                             "velocity_product_forces": (q, qd),
                             "inverse_dynamics": (q, qd, qdd),
+                            "inverse_dynamics_regressor": (q, qd, qdd),
                             "forward_dynamics": (q, qd, forces),
                         }
                         if robot_type is dynibo.Robot:

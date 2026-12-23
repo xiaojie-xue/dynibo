@@ -79,6 +79,48 @@ dynibo_floating_robot_destroy(robot);
 浮动基座的 `generalized_count` 为 `joint_count + 6`；广义输出依次为世界坐标系下的
 角分量、线分量，以及各关节分量。
 
+## 参数更新与逆动力学回归矩阵
+
+固定基座与浮动基座均可计算无外载荷的广义力 `τ = Y π`。回归矩阵按列存储，
+大小为 `G × P`，其中 `P = 10 × 连杆数`。每个连杆（含根连杆）依次占用
+`[m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz]`。这里的 `h` 为质量乘以质心坐标，
+`I` 为相对连杆原点的惯量。编辑连杆惯性时请传入相对质心的惯量。
+仅调整惯性时可复用同一运动样本的 `Y`。更新关节原点、轴、重力或运动状态后需重新计算。
+
+从字符串加载可使用 `dynibo_robot_from_urdf_str`。下面的函数将已修改的候选参数
+应用到当前工作区，其他工作区保持不变。调用方为 `y` 分配 `G × P` 个 double。
+
+```c
+DyniboStatus apply_and_regress(const DyniboRobot *r, DyniboWorkspace *w,
+                               const DyniboModelParameters *candidate,
+                               const double *q, const double *qd, const double *qdd,
+                               double *y, size_t y_len) {
+    DyniboStatus status = dynibo_workspace_update_parameters(w, candidate);
+    if (status != DYNIBO_STATUS_OK) return status;
+    return dynibo_inverse_dynamics_regressor(
+        r, w, q, qd, qdd, dynibo_robot_joint_count(r), y, y_len);
+}
+```
+
+用 `dynibo_parameters_create(r, w, &candidate)` 复制当前参数，使用后调用
+`dynibo_parameters_destroy(candidate)`。首次提交后可使用
+`dynibo_workspace_try_update_parameters_in_place`。通过
+`dynibo_workspace_inertial_parameters` 或 `dynibo_parameters_inertial_parameters`
+导出当前值或候选值。浮动基座用 `dynibo_floating_inverse_dynamics_regressor`，
+第三个参数为基座状态。关节编号从 0 开始，包括固定关节，固定关节的
+`DyniboJointInfo.dof_index` 为 `(size_t)-1`。
+
+`dynibo_parameters_set_joint_origin` 会归一化四元数。若平移含非有限值，或四元数的模长平方非有限或不大于
+`1e-24`，接口会返回 `DYNIBO_STATUS_INVALID_ARGUMENT`，并保留原位姿。
+
+`DyniboJointInfo.name` 借用机器人持有的 `name_len` 个 UTF-8 字节，不保证以 NUL 结尾。
+请用 `fwrite(info.name, 1, info.name_len, stdout)` 等按长度读取，避免使用 `strlen` 或 `%s`。
+更新工作区不会使该指针失效，销毁机器人后则不可继续访问。
+
+`dynibo_parameters_clone(candidate, &trial)` 复制包含未提交编辑的独立候选参数。
+用 `dynibo_parameters_copy_from(trial, candidate)` 恢复已有副本。
+每个独立句柄都需调用一次 `dynibo_parameters_destroy` 释放。
+
 ## ABI 与版本检查
 
 头文件定义了 `DYNIBO_VERSION_MAJOR`、`DYNIBO_VERSION_MINOR` 和

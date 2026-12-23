@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from os import PathLike
 from types import TracebackType
-from typing import Sequence
+from typing import Literal, Sequence, final
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -265,6 +265,151 @@ class IkOptions:
     def max_step_norm(self) -> float:
         """Maximum Euclidean norm of a single joint update."""
 
+@final
+class JointId:
+    """Handle for a fixed or moving joint. Valid across forks and parameter updates."""
+
+    @property
+    def index(self) -> int:
+        """Zero-based tree index including fixed joints. Use JointInfo.dof_index for q."""
+
+@final
+class JointInfo:
+    """Immutable joint snapshot. Equality includes model identity and current geometry."""
+
+    @property
+    def name(self) -> str:
+        """URDF joint name."""
+
+    @property
+    def joint_type(self) -> Literal["fixed", "prismatic", "revolute"]:
+        """Motion type. Continuous joints use the revolute type."""
+
+    @property
+    def parent(self) -> LinkId:
+        """Parent link in this model."""
+
+    @property
+    def child(self) -> LinkId:
+        """Child link connected by the joint."""
+
+    @property
+    def dof_index(self) -> int | None:
+        """Index in q, qd and qdd, or None for a fixed joint."""
+
+    @property
+    def origin(self) -> Pose:
+        """Parent-from-joint transform at zero displacement."""
+
+    @property
+    def axis(self) -> tuple[float, float, float] | None:
+        """Unit axis in joint coordinates, or None for a fixed joint."""
+
+@final
+class LinkInertial:
+    """Physical properties expressed in link axes, validated by set_link_inertial.
+
+    Construct with `LinkInertial(mass, center_of_mass, inertia_at_com)`.
+    Supply a nonnegative mass in kg and a three-element center of mass in
+    metres relative to the link origin. The 3 x 3 inertia tensor about the
+    center of mass must be symmetric and positive semidefinite. Supply its
+    three rows in kg m² using sequences or a NumPy array.
+    """
+
+    def __new__(
+        cls, mass: float, center_of_mass: ArrayLike, inertia_at_com: ArrayLike
+    ) -> LinkInertial:
+        """Construct a value from sequences or NumPy arrays."""
+
+    @property
+    def mass(self) -> float:
+        """Mass in kg."""
+
+    @property
+    def center_of_mass(self) -> tuple[float, float, float]:
+        """Center of mass in link coordinates, in metres."""
+
+    @property
+    def inertia_at_com(self) -> tuple[
+        tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]
+    ]:
+        """Rows of the inertia tensor about the center of mass."""
+
+@final
+class ModelParameters:
+    """Editable snapshot from robot.parameters(). Edits replace absolute values.
+
+    The snapshot remains usable after the robot closes. Apply it to an open
+    robot in the same model scope with update_parameters().
+    """
+
+    def copy(self) -> ModelParameters:
+        """Allocate an independent candidate including all pending edits."""
+
+    def copy_from(self, source: ModelParameters) -> None:
+        """Restore values using existing native storage. Self-copy leaves values unchanged.
+
+        Raises:
+            ValueError: If source comes from an independent model load.
+        """
+
+    def joint_origin(self, joint: JointId) -> Pose:
+        """Return the parent-from-joint pose at zero displacement, including fixed joints."""
+
+    def set_joint_origin(self, joint: JointId, origin: Pose) -> None:
+        """Replace a joint origin. The binding normalizes the input quaternion.
+
+        Args:
+            joint: Fixed or moving joint of this model.
+            origin: Parent-from-joint pose with finite translation and an xyzw quaternion.
+
+        Raises:
+            ValueError: If the joint is foreign, translation is non-finite, or quaternion
+                squared norm is non-finite or at most 1e-24.
+        """
+
+    def joint_axis(self, joint: JointId) -> tuple[float, float, float] | None:
+        """Return a unit axis in joint coordinates or None for a fixed joint."""
+
+    def set_joint_axis(self, joint: JointId, axis: ArrayLike) -> None:
+        """Normalize and set a moving joint's axis.
+
+        Args:
+            joint: Moving joint of this model.
+            axis: Three finite components in joint coordinates, with norm above 1e-12.
+
+        Raises:
+            ValueError: If the joint belongs to another model.
+            ModelError: If the joint is fixed or the axis is invalid.
+        """
+
+    def link_inertial(self, link: LinkId) -> LinkInertial:
+        """Return mass, center of mass and inertia about that center."""
+
+    def set_link_inertial(self, link: LinkId, inertial: LinkInertial) -> None:
+        """Validate and replace all physical properties of one link together.
+
+        Raises:
+            ValueError: If the link belongs to another model.
+            ModelError: If the values or derived spatial inertia are invalid.
+                The previous entry remains unchanged.
+        """
+
+    @property
+    def inertial_parameter_count(self) -> int:
+        """Number of regressor columns, ten per link including the root."""
+
+    def inertial_parameters(self, out: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+        """Export pending inertias without updating a robot.
+
+        Args:
+            out: Optional writable contiguous 1-D float64 array of length inertial_parameter_count.
+
+        Returns:
+            Standard parameters about link origins in regressor column order.
+            Returns the supplied array when provided.
+        """
+
 class Robot:
     """Fixed-base robot model with an owned, reusable native workspace.
 
@@ -287,6 +432,103 @@ class Robot:
 
         Raises:
             ModelError: If the URDF cannot be read, parsed, or validated.
+        """
+
+    @classmethod
+    def from_urdf_str(cls, xml: str) -> Robot:
+        """Load a model from URDF XML text.
+
+        Raises:
+            ModelError: If the XML or model is invalid.
+        """
+
+    @property
+    def model_joint_count(self) -> int:
+        """Number of connections, including fixed joints."""
+
+    def joint_id(self, name: str) -> JointId:
+        """Look up a joint by URDF name.
+
+        Raises:
+            ValueError: If the name is unknown.
+        """
+
+    def joint_id_at(self, index: int) -> JointId:
+        """Return the joint at a zero-based tree index. Joint i connects to link i+1.
+
+        Raises:
+            ValueError: If index is at least model_joint_count.
+        """
+
+    def joint_info(self, joint: JointId) -> JointInfo:
+        """Return a snapshot of the current geometry and topology.
+
+        Raises:
+            ValueError: If the joint belongs to another model.
+        """
+
+    def parameters(self) -> ModelParameters:
+        """Copy the current parameters into a new editable candidate.
+
+        Changes become visible on this robot only after an update.
+        """
+
+    def update_parameters(self, parameters: ModelParameters) -> None:
+        """Apply a candidate to this robot, detaching from any forks if necessary.
+
+        Joint and link handles stay valid. Other instances keep their values.
+
+        Raises:
+            ValueError: If the candidate belongs to another model.
+        """
+
+    def try_update_parameters_in_place(self, parameters: ModelParameters) -> None:
+        """Apply a candidate in place without allocating native model storage.
+
+        Raises:
+            ValueError: If the candidate is foreign or the model is shared.
+                Call update_parameters once to detach a shared instance.
+        """
+
+    @property
+    def inertial_parameter_count(self) -> int:
+        """Ten times link_count, including the root."""
+
+    def inertial_parameters(self, out: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+        """Export the current standard parameter vector in link order.
+
+        Args:
+            out: Optional writable contiguous 1-D float64 array of length inertial_parameter_count.
+
+        Returns:
+            Ten values per link in the order [m,hx,hy,hz,Ixx,Ixy,Ixz,Iyy,Iyz,Izz].
+            Here h is mass times center of mass and I is about the link origin.
+        """
+
+    def inverse_dynamics_regressor(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]:
+        """Compute the inverse dynamics regressor without external loads.
+
+        Args:
+            q: Joint positions of length joint_count.
+            qd: Joint velocities of length joint_count.
+            qdd: Joint accelerations of length joint_count.
+            out: Optional writable contiguous 1-D float64 array of length
+                generalized_count * inertial_parameter_count. Must not overlap inputs.
+
+        Returns:
+            Flat column-major matrix. Reshape with order="F" and multiply by
+            inertial_parameters() to recover unloaded generalized forces.
+            The ten root-link columns are zero.
+
+        Raises:
+            ValueError: If input lengths, finite values or output layout are invalid.
+            SolverError: If the calculation produces a non-finite result.
         """
 
     def fork(self) -> Robot:
@@ -600,6 +842,107 @@ class FloatingRobot:
 
         Raises:
             ModelError: If the URDF cannot be read, parsed, or validated.
+        """
+
+    @classmethod
+    def from_urdf_str(cls, xml: str) -> FloatingRobot:
+        """Load a model from URDF XML text.
+
+        Raises:
+            ModelError: If the XML or model is invalid. The root must have positive mass.
+        """
+
+    @property
+    def model_joint_count(self) -> int:
+        """Number of connections, including fixed joints."""
+
+    def joint_id(self, name: str) -> JointId:
+        """Look up a joint by URDF name.
+
+        Raises:
+            ValueError: If the name is unknown.
+        """
+
+    def joint_id_at(self, index: int) -> JointId:
+        """Return the joint at a zero-based tree index. Joint i connects to link i+1.
+
+        Raises:
+            ValueError: If index is at least model_joint_count.
+        """
+
+    def joint_info(self, joint: JointId) -> JointInfo:
+        """Return a snapshot of the current geometry and topology.
+
+        Raises:
+            ValueError: If the joint belongs to another model.
+        """
+
+    def parameters(self) -> ModelParameters:
+        """Copy the current parameters into a new editable candidate.
+
+        Changes become visible on this robot only after an update.
+        """
+
+    def update_parameters(self, parameters: ModelParameters) -> None:
+        """Apply a candidate to this robot, detaching from any forks if necessary.
+
+        Joint and link handles stay valid. Other instances keep their values.
+
+        Raises:
+            ValueError: If the candidate belongs to another model.
+            ModelError: If the floating root mass is not positive.
+        """
+
+    def try_update_parameters_in_place(self, parameters: ModelParameters) -> None:
+        """Apply a candidate in place without allocating native model storage.
+
+        Raises:
+            ValueError: If the candidate is foreign or the model is shared.
+                Call update_parameters once to detach a shared instance.
+            ModelError: If the floating root mass is not positive.
+        """
+
+    @property
+    def inertial_parameter_count(self) -> int:
+        """Ten times link_count, including the root."""
+
+    def inertial_parameters(self, out: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+        """Export the current standard parameter vector in link order.
+
+        Args:
+            out: Optional writable contiguous 1-D float64 array of length inertial_parameter_count.
+
+        Returns:
+            Ten values per link in the order [m,hx,hy,hz,Ixx,Ixy,Ixz,Iyy,Iyz,Izz].
+            Here h is mass times center of mass and I is about the link origin.
+        """
+
+    def inverse_dynamics_regressor(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]:
+        """Compute the inverse dynamics regressor without external loads.
+
+        Args:
+            base: World-frame root pose, velocity and classical acceleration.
+            q: Joint positions of length joint_count.
+            qd: Joint velocities of length joint_count.
+            qdd: Joint accelerations of length joint_count.
+            out: Optional writable contiguous 1-D float64 array of length
+                generalized_count * inertial_parameter_count. Must not overlap inputs.
+
+        Returns:
+            Flat column-major matrix. Reshape with order="F" and multiply by
+            inertial_parameters() to recover unloaded generalized forces.
+            The first six rows give world-frame base torque and force.
+
+        Raises:
+            ValueError: If input lengths, finite values or output layout are invalid.
+            SolverError: If the calculation produces a non-finite result.
         """
 
     def fork(self) -> FloatingRobot:
