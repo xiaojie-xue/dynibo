@@ -36,6 +36,10 @@ The wrapper intentionally reuses ABI-compatible C value types:
 | Meaning | Type |
 |---|---|
 | Link identifier | `dynibo::LinkId` (model-scoped, `.index()`; pass to `robot.make_load(...)`) |
+| Joint identifier and snapshot | `dynibo::JointId`, `dynibo::JointInfo` |
+| Joint motion type | `DyniboJointType` |
+| Physical link inertia | `DyniboLinkInertial` |
+| Move-only candidate | `dynibo::ModelParameters` |
 | Pose | `DyniboPose` |
 | Spatial motion | `DyniboTwist` |
 | External load | `DyniboLoad` |
@@ -45,7 +49,7 @@ The wrapper intentionally reuses ABI-compatible C value types:
 Both `dynibo::Robot` and `dynibo::FloatingRobot` support `set_gravity()` and
 `gravity_vector()`. Matrix operations return flat `std::vector<double>` values in
 column-major order; use the `*_into` overloads (such as `jacobian_into`,
-`mass_matrix_into`, `inverse_dynamics_into`, `forward_dynamics_into`, and
+`mass_matrix_into`, `inertial_parameters_into`, `inverse_dynamics_regressor_into`, `inverse_dynamics_into`, `forward_dynamics_into`, and
 `forward_kinematics_all_into`) to write into preallocated, exactly sized output
 buffers without allocating. See [Frames and Spatial Vectors](../user-guide/frames-and-spatial-vectors.md).
 
@@ -82,6 +86,15 @@ robot.inverse_dynamics_regressor_into(q, qd, qdd, y);
 Both robot classes accept XML via `from_urdf_str(xml)`. Iterate through
 `model_joint_count()` using `joint_id_at(i)`. For a fixed joint, both
 `joint_info(id).axis` and `dof_index` are `std::nullopt`.
+
+`set_joint_origin` normalizes the quaternion. If the translation is non-finite
+or the squared quaternion norm is non-finite or at most `1e-24`, the call
+raises `dynibo::Error` with status `DYNIBO_STATUS_INVALID_ARGUMENT` and leaves the previous pose intact.
+
+Use `auto trial = candidate.clone()` to keep pending edits and vary one parameter.
+`trial.copy_from(candidate)` restores the values using existing storage. Both
+candidates keep the original model scope. `candidate.native_handle()` borrows
+the C handle until the candidate is moved or destroyed. Never free it from C.
 
 ## Native interoperation
 

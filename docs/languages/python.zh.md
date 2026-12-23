@@ -99,4 +99,11 @@ np.testing.assert_allclose(predicted, robot.inverse_dynamics(q, qd, qdd), atol=1
 与 `fork()` 共享模型时，首次调用 `update_parameters` 会分离当前实例。
 独占后可调用 `try_update_parameters_in_place`。不同加载实例的参数不可混用。
 
+`set_joint_origin` 会归一化四元数。若平移含非有限值，或四元数的模长平方非有限或不大于
+`1e-24`，接口会抛出 `ValueError`，并保留原位姿。
+
+`trial = candidate.copy()` 会复制尚未提交的编辑，`trial.copy_from(trial)` 保持原值。
+同一模型及其 `fork()` 实例的关节快照按值比较。`LinkInertial` 支持形状为 `(3,)` 的
+质心数组和 `(3, 3)` 的 NumPy 惯量矩阵。`set_joint_axis` 接受三元素数组并自动归一化。
+
 [打开 Python API 参考](../reference/python.md){ .md-button }

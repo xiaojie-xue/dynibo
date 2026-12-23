@@ -110,6 +110,17 @@ DyniboStatus apply_and_regress(const DyniboRobot *r, DyniboWorkspace *w,
 第三个参数为基座状态。关节编号从 0 开始，包括固定关节，固定关节的
 `DyniboJointInfo.dof_index` 为 `(size_t)-1`。
 
+`dynibo_parameters_set_joint_origin` 会归一化四元数。若平移含非有限值，或四元数的模长平方非有限或不大于
+`1e-24`，接口会返回 `DYNIBO_STATUS_INVALID_ARGUMENT`，并保留原位姿。
+
+`DyniboJointInfo.name` 借用机器人持有的 `name_len` 个 UTF-8 字节，不保证以 NUL 结尾。
+请用 `fwrite(info.name, 1, info.name_len, stdout)` 等按长度读取，避免使用 `strlen` 或 `%s`。
+更新工作区不会使该指针失效，销毁机器人后则不可继续访问。
+
+`dynibo_parameters_clone(candidate, &trial)` 复制包含未提交编辑的独立候选参数。
+用 `dynibo_parameters_copy_from(trial, candidate)` 恢复已有副本。
+每个独立句柄都需调用一次 `dynibo_parameters_destroy` 释放。
+
 ## ABI 与版本检查
 
 头文件定义了 `DYNIBO_VERSION_MAJOR`、`DYNIBO_VERSION_MINOR` 和

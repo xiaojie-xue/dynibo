@@ -34,6 +34,10 @@ try {
 | 含义 | 类型 |
 |---|---|
 | Link 标识 | `dynibo::LinkId`（绑定到所属模型，提供 `.index()`；可传给 `robot.make_load(...)`） |
+| 关节标识与快照 | `dynibo::JointId`、`dynibo::JointInfo` |
+| 关节运动类型 | `DyniboJointType` |
+| 连杆物理惯性 | `DyniboLinkInertial` |
+| 仅支持移动的候选参数 | `dynibo::ModelParameters` |
 | 位姿 | `DyniboPose` |
 | 空间运动 | `DyniboTwist` |
 | 外部载荷 | `DyniboLoad` |
@@ -43,7 +47,7 @@ try {
 `dynibo::Robot` 和 `dynibo::FloatingRobot` 均提供 `set_gravity()` 与
 `gravity_vector()`。矩阵操作返回列主序的一维 `std::vector<double>`；如需避免循环内
 分配内存，可使用 `*_into` 重载（如 `jacobian_into`、`mass_matrix_into`、
-`inverse_dynamics_into`、`forward_dynamics_into`、`forward_kinematics_all_into`）
+`inertial_parameters_into`、`inverse_dynamics_regressor_into`、`inverse_dynamics_into`、`forward_dynamics_into`、`forward_kinematics_all_into`）
 写入尺寸精确匹配的预分配缓冲区，详见[参考系与空间向量](../user-guide/frames-and-spatial-vectors.md)。
 
 ## 参数更新与逆动力学回归矩阵
@@ -75,6 +79,13 @@ robot.inverse_dynamics_regressor_into(q, qd, qdd, y);
 `Robot::from_urdf_str(xml)` 和 `FloatingRobot::from_urdf_str(xml)` 支持内存中的 URDF。
 用 `joint_id_at(i)` 遍历 `model_joint_count()` 个关节。固定关节的
 `joint_info(id).axis` 与 `dof_index` 均为 `std::nullopt`。
+
+`set_joint_origin` 会归一化四元数。若平移含非有限值，或四元数的模长平方非有限或不大于
+`1e-24`，接口会抛出 `dynibo::Error`（状态码 `DYNIBO_STATUS_INVALID_ARGUMENT`），并保留原位姿。
+
+用 `auto trial = candidate.clone()` 保留尚未提交的编辑，再独立修改某个参数。
+`trial.copy_from(candidate)` 可复用已有存储恢复参数。两个候选对象仍属于同一模型。
+`candidate.native_handle()` 返回借用的 C 句柄，候选对象移动或销毁后即失效，请勿从 C 端释放。
 
 ## 与 C API 互操作
 

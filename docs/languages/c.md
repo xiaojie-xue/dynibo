@@ -120,6 +120,19 @@ argument three to `dynibo_floating_inverse_dynamics_regressor`. Zero-based
 joint indices include fixed joints, whose `DyniboJointInfo.dof_index` is
 `(size_t)-1`.
 
+`dynibo_parameters_set_joint_origin` normalizes the quaternion. If the translation is non-finite
+or the squared quaternion norm is non-finite or at most `1e-24`, the call
+returns `DYNIBO_STATUS_INVALID_ARGUMENT` and leaves the previous pose intact.
+
+`DyniboJointInfo.name` borrows exactly `name_len` UTF-8 bytes from the robot.
+It has no guaranteed trailing NUL. Use `fwrite(info.name, 1, info.name_len, stdout)`
+instead of `strlen` or `%s`. The bytes remain valid across workspace updates
+until the robot is destroyed.
+
+`dynibo_parameters_clone(candidate, &trial)` creates an independent candidate
+including pending edits. Restore its values with `dynibo_parameters_copy_from(trial, candidate)`.
+Destroy each owned handle exactly once with `dynibo_parameters_destroy`.
+
 ## ABI and version checks
 
 The header defines `DYNIBO_VERSION_MAJOR`, `DYNIBO_VERSION_MINOR`, and

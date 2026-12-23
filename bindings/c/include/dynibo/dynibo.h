@@ -236,7 +236,9 @@ DYNIBO_API size_t dynibo_parameters_inertial_parameter_count(const DyniboModelPa
 DYNIBO_API DyniboStatus dynibo_parameters_inertial_parameters(const DyniboModelParameters *parameters, double *output, size_t output_len);
 /** Reads the parent-from-joint pose at zero displacement. */
 DYNIBO_API DyniboStatus dynibo_parameters_joint_origin(const DyniboModelParameters *parameters, size_t joint, DyniboPose *output);
-/** Sets the joint origin, including for fixed joints. The pose quaternion is normalized. */
+/** Sets the joint origin, including for fixed joints. Normalizes the quaternion.
+ * A non-finite translation, non-finite squared quaternion norm or squared norm at
+ * most 1e-24 returns DYNIBO_STATUS_INVALID_ARGUMENT. */
 DYNIBO_API DyniboStatus dynibo_parameters_set_joint_origin(DyniboModelParameters *parameters, size_t joint, const DyniboPose *origin);
 /** Writes the normalized joint axis, or zeros for a fixed joint. */
 DYNIBO_API DyniboStatus dynibo_parameters_joint_axis(const DyniboModelParameters *parameters, size_t joint, double output[3]);

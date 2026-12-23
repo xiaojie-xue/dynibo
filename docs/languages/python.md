@@ -111,4 +111,14 @@ The first `update_parameters` detaches the instance from any forks. Use
 `try_update_parameters_in_place` once exclusive. A separate URDF load creates
 a new scope and rejects the original candidate.
 
+`set_joint_origin` normalizes the quaternion. If the translation is non-finite
+or the squared quaternion norm is non-finite or at most `1e-24`, the call
+raises `ValueError` and leaves the previous pose intact.
+
+Use `trial = candidate.copy()` to branch from pending edits. `trial.copy_from(trial)`
+leaves the values unchanged. Joint snapshots compare by value within a model
+scope, including forks. `LinkInertial` accepts NumPy arrays of shape `(3,)`
+for the center of mass and `(3, 3)` for the tensor. `set_joint_axis` accepts a
+three-element array and normalizes it.
+
 [Open the Python API reference](../reference/python.md){ .md-button }

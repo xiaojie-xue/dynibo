@@ -155,7 +155,11 @@ public:
         check(dynibo_parameters_joint_origin(handle_.get(), index(id), &out));
         return out;
     }
-    /** Replaces the zero-position pose, including for fixed joints. */
+    /** Replaces the zero-position pose, including for fixed joints.
+     * Normalizes the xyzw quaternion. Throws dynibo::Error with
+     * DYNIBO_STATUS_INVALID_ARGUMENT for a non-finite translation, a non-finite
+     * squared quaternion norm, or a squared norm at most 1e-24.
+     */
     void set_joint_origin(JointId id, const DyniboPose &origin) {
         check(dynibo_parameters_set_joint_origin(handle_.get(), index(id), &origin));
     }
