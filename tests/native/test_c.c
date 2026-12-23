@@ -13,7 +13,76 @@
 #define OK(x) CHECK((x) == DYNIBO_STATUS_OK)
 #define INVALID(x) CHECK((x) == DYNIBO_STATUS_INVALID_ARGUMENT)
 
+static int check_floating_identification(void) {
+    const char *xml =
+        "<robot name='slide'><link name='root'><inertial><mass value='2'/>"
+        "<inertia ixx='1' iyy='1' izz='1' ixy='0' ixz='0' iyz='0'/></inertial></link>"
+        "<link name='tip'/><joint name='rail' type='prismatic'>"
+        "<parent link='root'/><child link='tip'/><axis xyz='1 0 0'/>"
+        "<limit lower='-1' upper='1' effort='10' velocity='1'/></joint></robot>";
+    DyniboRobot *fixed = NULL;
+    OK(dynibo_robot_from_urdf_str(xml, &fixed));
+    CHECK(dynibo_robot_joint_count(fixed) == 1);
+    dynibo_robot_destroy(fixed);
+
+    DyniboFloatingRobot *r = NULL;
+    DyniboFloatingWorkspace *w = NULL;
+    DyniboModelParameters *params = NULL, *trial = NULL;
+    OK(dynibo_floating_robot_from_urdf_str(xml, &r));
+    OK(dynibo_floating_workspace_create(r, &w));
+    CHECK(dynibo_floating_robot_model_joint_count(r) == 1);
+    CHECK(dynibo_floating_robot_generalized_count(r) == 7);
+    CHECK(dynibo_floating_robot_inertial_parameter_count(r) == 20);
+    size_t joint;
+    OK(dynibo_floating_robot_joint_id(r, "rail", &joint));
+    OK(dynibo_floating_parameters_create(r, w, &params));
+    OK(dynibo_parameters_clone(params, &trial));
+    DyniboPose origin;
+    OK(dynibo_parameters_joint_origin(trial, joint, &origin));
+    origin.translation[0] = 0.25;
+    origin.rotation_xyzw[3] = 2.0;
+    OK(dynibo_parameters_set_joint_origin(trial, joint, &origin));
+    double axis[3] = {0, 2, 0};
+    OK(dynibo_parameters_set_joint_axis(trial, joint, axis));
+    OK(dynibo_parameters_joint_axis(trial, joint, axis));
+    CHECK(axis[1] == 1.0);
+    DyniboLinkInertial tip = {0};
+    tip.mass = 1.5;
+    OK(dynibo_parameters_set_link_inertial(trial, 1, &tip));
+    INVALID(dynibo_floating_workspace_try_update_parameters_in_place(w, trial));
+    OK(dynibo_floating_workspace_update_parameters(w, trial));
+    DyniboJointInfo info;
+    OK(dynibo_floating_joint_info(r, w, joint, &info));
+    CHECK(info.origin.translation[0] == 0.25 && info.origin.rotation_xyzw[3] == 1.0);
+    CHECK(info.axis[1] == 1.0 && info.joint_type == DYNIBO_JOINT_PRISMATIC);
+
+    DyniboBaseState base = {0};
+    base.frame.rotation_xyzw[3] = 1;
+    base.velocity.angular[2] = 0.1;
+    base.acceleration.linear[1] = 0.5;
+    double q = 0.1, qd = 0.2, qdd = 0.3, pi[20], y[140], tau[7];
+    OK(dynibo_floating_workspace_inertial_parameters(w, pi, 20));
+    CHECK(pi[10] == tip.mass);
+    OK(dynibo_floating_inverse_dynamics_regressor(r, w, &base, &q, &qd, &qdd, 1, y, 140));
+    OK(dynibo_floating_inverse_dynamics(r, w, &base, &q, &qd, &qdd, 1, NULL, 0, tau, 7));
+    for (size_t i = 0; i < 7; ++i) {
+        double v = 0;
+        for (size_t j = 0; j < 20; ++j) v += y[j * 7 + i] * pi[j];
+        CHECK(fabs(v - tau[i]) < 1e-11);
+    }
+    OK(dynibo_parameters_copy_from(trial, params));
+    OK(dynibo_floating_workspace_try_update_parameters_in_place(w, trial));
+    OK(dynibo_floating_joint_info(r, w, joint, &info));
+    CHECK(info.origin.translation[0] == 0.0 && info.axis[0] == 1.0);
+    dynibo_parameters_destroy(trial);
+    dynibo_parameters_destroy(params);
+    dynibo_floating_workspace_destroy(w);
+    dynibo_floating_robot_destroy(r);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    CHECK(check_floating_identification() == 0);
     CHECK(argc >= 2);
     CHECK(strcmp(dynibo_version(), DYNIBO_HEADER_VERSION) == 0);
     CHECK(dynibo_robot_name(NULL) == NULL);

@@ -49,6 +49,11 @@ int check_identification(R &robot, const std::vector<double> &q, const std::vect
     auto pi = params.inertial_parameters();
     CHECK(pi != robot.inertial_parameters());
     auto y = robot.inverse_dynamics_regressor(prefix..., q, qd, qdd);
+    bool shared = false;
+    try { robot.try_update_parameters_in_place(params); }
+    catch (const dynibo::Error &e) { shared = e.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
+    CHECK(shared);
+    CHECK(robot.inertial_parameters() == initial.inertial_parameters());
     robot.update_parameters(params);
     const auto tau = robot.inverse_dynamics(prefix..., q, qd, qdd);
     CHECK(y.size() == tau.size() * pi.size());
@@ -208,6 +213,13 @@ int main(int argc, char **argv) {
             const auto mount = r.joint_id("mount");
             CHECK(!r.joint_info(mount).dof_index && !r.parameters().joint_axis(mount));
             CHECK(r.inverse_dynamics_regressor({}, {}, {}).empty());
+
+            auto root = dynibo::FloatingRobot::from_urdf_str(
+                R"(<robot name="body"><link name="base"><inertial><mass value="1"/>)"
+                R"(<inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/>)"
+                R"(</inertial></link></robot>)");
+            CHECK(root.joint_count() == 0 && root.generalized_count() == 6);
+            CHECK(root.inverse_dynamics_regressor(base, {}, {}, {}).size() == 60);
         }
         CHECK(floating.generalized_count() == floating.joint_count() + 6);
         foreign_rejected = false;

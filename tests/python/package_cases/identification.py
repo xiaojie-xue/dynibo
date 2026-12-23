@@ -142,7 +142,9 @@ class IdentificationTests(unittest.TestCase):
                 with self.assertRaises(dynibo.ModelError):
                     params.set_joint_axis(fixed, (1, 0, 0))
                 pose = dynibo.Pose((1, 2, 3))
-                params.set_joint_origin(fixed, pose)
+                params.set_joint_origin(fixed, dynibo.Pose(pose.translation, (0, 0, 0, 2)))
+                with self.assertRaises(ValueError):
+                    params.set_joint_origin(fixed, dynibo.Pose(rotation_xyzw=(0, 0, 0, 1e-14)))
                 self.assertEqual(params.joint_origin(fixed), pose)
                 self.assertEqual(robot.joint_info(fixed).origin, info.origin)
                 robot.try_update_parameters_in_place(params)
