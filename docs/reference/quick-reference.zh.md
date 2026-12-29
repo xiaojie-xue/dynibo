@@ -16,7 +16,7 @@
 | 四元数顺序 | Python、C++ 和 C 使用 `(x, y, z, w)` 单位四元数；Rust 使用 `nalgebra::Isometry3<f64>`（`Frame`） |
 | Twist（`Twist` / `DyniboTwist`） | 角分量在前 `[wx, wy, wz, vx, vy, vz]`；世界坐标系下的**经典速度**与**经典加速度**（而非 Featherstone 空间加速度，二者相差 $\omega \times v$） |
 | 外部载荷（`Wrench` / `Load` / `DyniboLoad`） | 力矩在前 `[tx, ty, tz, fx, fy, fz]`，作用于目标 link 原点并在该 link 局部坐标系表达，采用**阻力 wrench** 符号约定（`gravity`/`inverse_dynamics` 中相加，`forward_dynamics` 中相减；与施加在机器人上的物理外力反号） |
-| 矩阵布局 | 一维 **column-major（列主序）**：`values[col * rows + row]`。雅可比/导数长度 `6 * G`，质量矩阵长度 `G * G`。Python/NumPy 需用 `arr.reshape((rows, cols), order="F")` |
+| 矩阵布局 | 一维 **column-major（列主序）**：`values[col * rows + row]`。雅可比/导数长度 `6 * G`，质量矩阵长度 `G * G`，回归矩阵长度 `G * P`，其中 `P = 10 * link_count`。Python/NumPy 需用 `arr.reshape((rows, cols), order="F")` |
 | `forward_kinematics_all` 布局 | 按 link ID 顺序输出全部 `link_count` 个世界位姿（索引 `0` 为根 link）。Python 返回长度 `7 * link_count` 的一维数组（`reshape((link_count, 7))`，每行 `[x, y, z, qx, qy, qz, qw]`） |
 | 默认重力 | 世界坐标系 `[0.0, 0.0, -9.80665]` m/s²；可通过 `set_gravity` 按实例/workspace 配置 |
 | `forward_dynamics` 基座状态 | 使用 `BaseState.frame` 和 `BaseState.velocity`，**忽略** `BaseState.acceleration`；无驱动浮动基将前 6 个广义力设为 0 |
@@ -40,14 +40,12 @@
 跨库比较时需先对齐坐标系、根连杆和固定关节合并规则。再交换每个十维块中
 下标 6 和 7 的元素（从零起算）以及回归矩阵的对应列。
 
-## 参数辨识（仅 Rust）
+## 参数辨识
 
-- `model_joint_count()` 包含固定关节。用 `joint_info(id)?.dof_index` 定位活动关节。
-- `parameters()` 创建候选副本。用 `update_parameters` 分离共享模型，之后可调用
-  `try_update_parameters_in_place` 严格原地提交。
-- `inverse_dynamics_regressor` 输出列主序矩阵 Y，尺寸为 `G × (10 * link_count())`。
-  `inertial_parameters` 按连杆顺序导出 π，含根连杆。空载广义力为 `Y * pi`。
-  几何及运动条件不变时，可复用 Y 并直接从 `ModelParameters` 导出 π。
+- `model_joint_count` 包含固定关节。通过 `joint_info` 的 `dof_index` 查找活动关节对应的坐标。Python 中各项计数均为属性。
+- 从未提交的编辑派生独立副本，Rust 和 C++ 用 `clone()`，Python 用 `copy()`，C 用 `dynibo_parameters_clone`。用 `copy_from` 恢复候选值可复用已有参数存储。
+- C 和 C++ 的工作区初始共享模型，先调用一次 `update_parameters`，随后才能用 `try_update_parameters_in_place`。Rust 和 Python 仅在共享模型时需要先分离，例如调用 `fork()` 后。
+- 无外部载荷时，广义力满足 `tau = Y * pi`。列主序回归矩阵 `Y` 的尺寸为 `G × P`，`pi` 按连杆顺序导出，包含根连杆。仅调整惯性时可复用 `Y`。改变几何、重力或运动状态后需重新计算。
 
 ## 数学符号映射
 
@@ -67,16 +65,26 @@
 
 ## 四语言完整 API 对照表
 
-浮动基操作需在参数开头传入 `base`（Rust 为 `&BaseState`，Python/C++ 为 `BaseState`，C 为 `const DyniboBaseState *`），并使用 `FloatingRobot` / `dynibo_floating_*`。
+浮动基运动学与动力学计算需在关节向量前传入 `base`（Rust 为 `&BaseState`，Python/C++ 为 `BaseState`，C 为 `const DyniboBaseState *`），并使用 `FloatingRobot` / `dynibo_floating_*`。
 
 | 操作 | 输出尺寸 | Rust（`Robot` / `FloatingRobot`） | Python（`Robot` / `FloatingRobot`） | C++（`dynibo::Robot` / `FloatingRobot`） | C（`dynibo.h`） |
 |---|---|---|---|---|---|
 | 加载固定/浮动模型 | 句柄 | `Robot::from_urdf` / `FloatingRobot::from_urdf` | `Robot.from_urdf` / `FloatingRobot.from_urdf` | `Robot(path)` / `FloatingRobot(path)` | `dynibo_[floating_]robot_from_urdf` |
+| 解析 URDF 字符串 | 句柄 | `from_urdf_str` | `from_urdf_str` | `from_urdf_str` | `dynibo_[floating_]robot_from_urdf_str` |
 | 只读共享模型 | 句柄 | `RobotModel::from_urdf`、`robot.model()` | — | — | `Dynibo[Floating]Robot` |
 | 并行独立副本 | 句柄 | `fork()` | `fork()` | 独立实例 | `dynibo_[floating_]workspace_create` |
 | 维度与名称 | 标量 | `name`、`joint_count`、`generalized_count`、`link_count` | `.name`、`.joint_count`、`.generalized_count`、`.link_count` | `name()`、`joint_count()`、`generalized_count()`、`link_count()` | `dynibo_[floating_]robot_{name,joint_count,generalized_count,link_count}` |
 | Link 查找 | `LinkId` / `size_t` | `link_id`、`link_id_at`、`root_link_id` | `link_id`、`link_id_at` | `link_id`、`link_id_at` | `dynibo_[floating_]robot_link_id` |
 | 关节与 Link 元数据 | 标量/向量/矩阵 | `joint_{name,type,lower_limit,upper_limit,velocity_limit}`、`link_{name,mass,center_of_mass,inertia}` | — | — | — |
+| 查询全部关节 | `JointInfo` | `model_joint_count`、`joint_id`、`joint_id_at`、`joint_info` | `model_joint_count`、`joint_id`、`joint_id_at`、`joint_info` | `model_joint_count`、`joint_id`、`joint_id_at`、`joint_info` | `dynibo_[floating_]robot_{model_joint_count,joint_id}`、`dynibo_[floating_]joint_info` |
+| 创建候选参数 | `ModelParameters` | `parameters()` | `parameters()` | `parameters()` | `dynibo_[floating_]parameters_create`、`dynibo_parameters_destroy` |
+| 复制候选参数 | `ModelParameters` | `clone()`、`copy_from` | `copy()`、`copy_from` | `clone()`、`copy_from` | `dynibo_parameters_clone`、`dynibo_parameters_copy_from` |
+| 读取候选参数 | 位姿、轴、惯性 | `joint_origin`、`joint_axis`、`link_inertial` | `joint_origin`、`joint_axis`、`link_inertial` | `joint_origin`、`joint_axis`、`link_inertial` | `dynibo_parameters_{joint_origin,joint_axis,link_inertial}` |
+| 编辑几何和惯性 | — | `set_joint_origin`、`set_joint_axis`、`set_link_inertial` | `set_joint_origin`、`set_joint_axis`、`set_link_inertial` | `set_joint_origin`、`set_joint_axis`、`set_link_inertial` | `dynibo_parameters_set_{joint_origin,joint_axis,link_inertial}` |
+| 提交参数 | — | `update_parameters`、`try_update_parameters_in_place` | `update_parameters`、`try_update_parameters_in_place` | `update_parameters`、`try_update_parameters_in_place` | `dynibo_[floating_]workspace_{update_parameters,try_update_parameters_in_place}` |
+| 惯性参数数量 | `P` | `inertial_parameter_count()` | `.inertial_parameter_count` | `inertial_parameter_count()` | `dynibo_[floating_]robot_inertial_parameter_count`、`dynibo_parameters_inertial_parameter_count` |
+| 导出惯性参数 | `P` | `inertial_parameters` | `inertial_parameters(out=)` | `inertial_parameters[_into]` | `dynibo_[floating_]workspace_inertial_parameters`、`dynibo_parameters_inertial_parameters` |
+| 逆动力学回归矩阵 | `G * P` | `inverse_dynamics_regressor` | `inverse_dynamics_regressor(..., out=)` | `inverse_dynamics_regressor[_into]` | `dynibo_[floating_]inverse_dynamics_regressor` |
 | 固定基世界位姿 | — | `set_base_frame`、`base_frame` | `set_base_frame` | `set_base_frame` | `dynibo_workspace_set_base_frame` |
 | 重力向量 | 3 | `set_gravity`、`gravity_vector` | `set_gravity`、`.gravity_vector` | `set_gravity`、`gravity_vector` | `dynibo_[floating_]workspace_{set_gravity,gravity}` |
 | 单 Link 正运动学 | 1 位姿 | `forward_kinematics` | `forward_kinematics` | `forward_kinematics` | `dynibo_[floating_]forward_kinematics` |

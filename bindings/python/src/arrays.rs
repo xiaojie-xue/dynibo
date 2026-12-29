@@ -68,6 +68,13 @@ pub(super) fn require_same_length(q: &[f64], other: &[f64], name: &str) -> PyRes
     }
 }
 
+/// Check both the element count and the byte limit for the Rust scratch buffer.
+pub(super) fn regressor_len(rows: usize, columns: usize) -> PyResult<usize> {
+    rows.checked_mul(columns)
+        .filter(|&n| n <= isize::MAX as usize / size_of::<f64>())
+        .ok_or_else(|| PyValueError::new_err("inverse dynamics regressor is too large"))
+}
+
 pub(super) struct ValidatedOutput<'py> {
     array: Option<Bound<'py, PyArray1<f64>>>,
     length: usize,

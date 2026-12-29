@@ -23,6 +23,65 @@ void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "failed: %s\n", #x); return 1; } } while (0)
 
+template <class R, class... Prefix>
+int check_identification(R &robot, const std::vector<double> &q, const std::vector<double> &qd,
+                         const std::vector<double> &qdd, const Prefix &...prefix) {
+    const auto joint = robot.joint_id("test_joint_4");
+    CHECK(joint == robot.joint_id_at(3));
+    const auto info = robot.joint_info(joint);
+    CHECK(info.name == "test_joint_4" && info.dof_index == 3);
+    CHECK(info.child == robot.link_id("test_link_4"));
+    auto initial = robot.parameters();
+    auto params = robot.parameters();
+    auto inertia = params.link_inertial(info.child);
+    inertia.mass += 0.5;
+    params.set_link_inertial(info.child, inertia);
+    auto trial = params.clone();
+    CHECK(trial.native_handle() != params.native_handle());
+    CHECK(trial.inertial_parameters() == params.inertial_parameters());
+    CHECK(dynibo_parameters_inertial_parameter_count(std::as_const(trial).native_handle()) ==
+          robot.inertial_parameter_count());
+    trial.set_joint_axis(joint, {1, 0, 0});
+    CHECK(trial.joint_axis(joint) != params.joint_axis(joint));
+    params.copy_from(trial);
+    CHECK(params.joint_axis(joint) == trial.joint_axis(joint));
+    params.set_joint_axis(joint, info.axis.value());
+    auto pi = params.inertial_parameters();
+    CHECK(pi != robot.inertial_parameters());
+    auto y = robot.inverse_dynamics_regressor(prefix..., q, qd, qdd);
+    bool shared = false;
+    try { robot.try_update_parameters_in_place(params); }
+    catch (const dynibo::Error &e) { shared = e.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
+    CHECK(shared);
+    CHECK(robot.inertial_parameters() == initial.inertial_parameters());
+    robot.update_parameters(params);
+    const auto tau = robot.inverse_dynamics(prefix..., q, qd, qdd);
+    CHECK(y.size() == tau.size() * pi.size());
+    for (std::size_t i = 0; i < tau.size(); ++i) {
+        double v = 0;
+        for (std::size_t j = 0; j < pi.size(); ++j) v += y[j * tau.size() + i] * pi[j];
+        CHECK(std::abs(v - tau[i]) < 1e-10);
+    }
+    params.set_joint_axis(joint, {2,0,0});
+    auto origin = params.joint_origin(joint);
+    origin.translation[0] += 0.1;
+    params.set_joint_origin(joint, origin);
+    robot.try_update_parameters_in_place(params);
+    CHECK(robot.joint_info(joint).origin.translation[0] == origin.translation[0]);
+    CHECK(robot.joint_info(joint).axis == params.joint_axis(joint));
+
+    new_calls = 0;
+    count_new = true;
+    params.copy_from(initial);
+    robot.try_update_parameters_in_place(params);
+    robot.inertial_parameters_into(pi);
+    robot.inverse_dynamics_regressor_into(prefix..., q, qd, qdd, y);
+    count_new = false;
+    CHECK(new_calls == 0);
+    CHECK(pi == initial.inertial_parameters());
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc >= 2);
     try {
@@ -140,6 +199,28 @@ int main(int argc, char **argv) {
         dynibo::BaseState base;
         base.velocity.angular[0] = 0.1;
         base.acceleration.linear[1] = -0.2;
+        CHECK(check_identification(fixed, q, qd, qdd) == 0);
+        CHECK(check_identification(floating, q, qd, qdd, base) == 0);
+        {
+            auto params = fixed.parameters();
+            foreign_rejected = false;
+            try { params.set_joint_axis(floating.joint_id_at(0), {1,0,0}); }
+            catch (const dynibo::Error& e) { foreign_rejected = e.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
+            CHECK(foreign_rejected);
+            auto r = dynibo::Robot::from_urdf_str(
+                R"(<robot name="fixed"><link name="a"/><link name="b"/><joint name="mount" type="fixed"><parent link="a"/><child link="b"/></joint></robot>)");
+            CHECK(r.model_joint_count() == 1 && r.joint_count() == 0);
+            const auto mount = r.joint_id("mount");
+            CHECK(!r.joint_info(mount).dof_index && !r.parameters().joint_axis(mount));
+            CHECK(r.inverse_dynamics_regressor({}, {}, {}).empty());
+
+            auto root = dynibo::FloatingRobot::from_urdf_str(
+                R"(<robot name="body"><link name="base"><inertial><mass value="1"/>)"
+                R"(<inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/>)"
+                R"(</inertial></link></robot>)");
+            CHECK(root.joint_count() == 0 && root.generalized_count() == 6);
+            CHECK(root.inverse_dynamics_regressor(base, {}, {}, {}).size() == 60);
+        }
         CHECK(floating.generalized_count() == floating.joint_count() + 6);
         foreign_rejected = false;
         try { static_cast<void>(floating.forward_kinematics(base, q, target)); }
@@ -215,6 +296,8 @@ int main(int argc, char **argv) {
         try { static_cast<void>(floating.mass_matrix(base, short_q)); } catch (const dynibo::Error& error) { invalid_length = error.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
         CHECK(invalid_length);
 
+        const auto fixed_joint = fixed.joint_id_at(0);
+        const auto floating_joint = floating.joint_id_at(0);
         dynibo::Robot moved_fixed(std::move(fixed));
         dynibo::Robot assigned_fixed(argv[1]);
         assigned_fixed = std::move(moved_fixed);
@@ -224,6 +307,17 @@ int main(int argc, char **argv) {
         dynibo::FloatingRobot assigned_floating(argv[1]);
         assigned_floating = std::move(moved_floating);
         CHECK(assigned_floating.generalized_count() == q.size() + 6);
+        CHECK(assigned_fixed.joint_info(fixed_joint).dof_index == 0);
+        CHECK(assigned_floating.joint_info(floating_joint).dof_index == 0);
+        const auto rejects_joint = [](const auto &robot, dynibo::JointId id) {
+            try { static_cast<void>(robot.joint_info(id)); }
+            catch (const dynibo::Error &e) { return e.status() == DYNIBO_STATUS_INVALID_ARGUMENT; }
+            return false;
+        };
+        CHECK(rejects_joint(fixed, fixed_joint));
+        CHECK(rejects_joint(floating, floating_joint));
+        CHECK(rejects_joint(assigned_fixed, floating_joint));
+        CHECK(rejects_joint(assigned_floating, fixed_joint));
         static_cast<void>(assigned_floating.forward_kinematics(base, q, floating_target));
 
         // LinkIds from a destroyed robot must remain rejected even if a new robot reuses memory.

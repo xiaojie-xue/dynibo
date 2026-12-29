@@ -17,7 +17,7 @@ C++, and C.
 | Quaternion order | `(x, y, z, w)` unit quaternion in Python, C++, and C; `nalgebra::Isometry3<f64>` (`Frame`) in Rust |
 | Twists (`Twist` / `DyniboTwist`) | Angular-first `[wx, wy, wz, vx, vy, vz]`; **classical** velocity and **classical** acceleration in the world frame (not Featherstone spatial acceleration, which differs by $\omega \times v$) |
 | External loads (`Wrench` / `Load` / `DyniboLoad`) | Torque-first `[tx, ty, tz, fx, fy, fz]`, expressed in the **target link's local frame at its origin**, as a **resisting** wrench (`+` in `gravity` / `inverse_dynamics`, `-` in `forward_dynamics`; opposite sign to a physical force applied to the robot) |
-| Matrix layout | Flat 1-D **column-major**: `values[col * rows + row]`. Jacobian / derivative: `6 * G`; mass matrix: `G * G`. In Python/NumPy: `arr.reshape((rows, cols), order="F")` |
+| Matrix layout | Flat **column-major** storage uses `values[col * rows + row]`. Jacobians and derivatives have `6 * G` entries, mass matrices `G * G`, and regressors `G * P` with `P = 10 * link_count`. In NumPy use `arr.reshape((rows, cols), order="F")` |
 | `forward_kinematics_all` layout | All `link_count` world poses in link-ID order (index `0` is root). Python returns flat `7 * link_count` (`reshape((link_count, 7))`, rows `[x, y, z, qx, qy, qz, qw]`) |
 | Default gravity | `[0.0, 0.0, -9.80665]` m/s² in the world frame; configurable per robot/workspace via `set_gravity` |
 | `forward_dynamics` base state | Uses `BaseState.frame` and `BaseState.velocity`; **ignores** `BaseState.acceleration`. Set the first 6 generalized forces to zero for an unactuated floating base |
@@ -42,16 +42,19 @@ Before comparing libraries, align frames, the root and the treatment of fixed
 joints. Swap zero-based entries 6 and 7 in each ten-element block and the
 corresponding regressor columns.
 
-## Identification (Rust only)
+## Identification
 
-- `model_joint_count()` includes fixed connections. Use `joint_info(id)?.dof_index`
-  to locate active coordinates.
-- `parameters()` creates a candidate. Use `update_parameters` to detach a shared
-  model before calling `try_update_parameters_in_place` in a loop.
-- `inverse_dynamics_regressor` writes column-major Y with shape `G × (10 * link_count())`.
-  `inertial_parameters` exports pi in link order, including the root. Unloaded
-  generalized forces equal `Y * pi`. For unchanged geometry and motion conditions,
-  reuse Y and export pi directly from `ModelParameters`.
+- `model_joint_count` includes fixed connections. Use `joint_info` to look up
+  the corresponding `dof_index`. Python exposes counts as properties.
+- Edit a candidate independently. To branch from pending edits, use `clone()`
+  in Rust/C++, `copy()` in Python or `dynibo_parameters_clone` in C.
+  Use `copy_from` to restore a candidate without allocating new parameter arrays.
+- In C and C++, the workspace starts with a shared model. Apply the first candidate
+  with `update_parameters` before calling `try_update_parameters_in_place`. In Rust and Python, only shared models need
+  detachment, for example after `fork()`.
+- For unloaded inverse dynamics, `tau = Y * pi`. The column-major regressor
+  `Y` has shape `G × P`. Export `pi` in link order including the root. Reuse `Y`
+  when only inertias change. Recompute it after geometry, gravity or motion changes.
 
 ## Mathematical symbol mapping
 
@@ -71,16 +74,26 @@ corresponding regressor columns.
 
 ## Complete four-language API table
 
-For floating-base operations, prepend `base` (`&BaseState` in Rust, `BaseState` in Python/C++, `const DyniboBaseState *` in C) and use `FloatingRobot` / `dynibo_floating_*`.
+For floating-base kinematics and dynamics, pass `base` before the joint vectors (`&BaseState` in Rust, `BaseState` in Python/C++, `const DyniboBaseState *` in C) and use `FloatingRobot` / `dynibo_floating_*`.
 
 | Operation | Output size | Rust (`Robot` / `FloatingRobot`) | Python (`Robot` / `FloatingRobot`) | C++ (`dynibo::Robot` / `FloatingRobot`) | C (`dynibo.h`) |
 |---|---|---|---|---|---|
 | Load fixed / floating | Handle | `Robot::from_urdf` / `FloatingRobot::from_urdf` | `Robot.from_urdf` / `FloatingRobot.from_urdf` | `Robot(path)` / `FloatingRobot(path)` | `dynibo_[floating_]robot_from_urdf` |
+| Parse URDF text | Handle | `from_urdf_str` | `from_urdf_str` | `from_urdf_str` | `dynibo_[floating_]robot_from_urdf_str` |
 | Immutable shared model | Handle | `RobotModel::from_urdf`, `robot.model()` | — | — | `Dynibo[Floating]Robot` |
 | Independent parallel copy | Handle | `fork()` | `fork()` | Separate instance | `dynibo_[floating_]workspace_create` |
 | Counts & name | Scalar | `name`, `joint_count`, `generalized_count`, `link_count` | `.name`, `.joint_count`, `.generalized_count`, `.link_count` | `name()`, `joint_count()`, `generalized_count()`, `link_count()` | `dynibo_[floating_]robot_{name,joint_count,generalized_count,link_count}` |
 | Link lookup | `LinkId` / `size_t` | `link_id`, `link_id_at`, `root_link_id` | `link_id`, `link_id_at` | `link_id`, `link_id_at` | `dynibo_[floating_]robot_link_id` |
 | Joint & link metadata | Scalar / Vec / Mat | `joint_{name,type,lower_limit,upper_limit,velocity_limit}`, `link_{name,mass,center_of_mass,inertia}` | — | — | — |
+| Inspect all joints | `JointInfo` | `model_joint_count`, `joint_id`, `joint_id_at`, `joint_info` | `model_joint_count`, `joint_id`, `joint_id_at`, `joint_info` | `model_joint_count`, `joint_id`, `joint_id_at`, `joint_info` | `dynibo_[floating_]robot_{model_joint_count,joint_id}`, `dynibo_[floating_]joint_info` |
+| Create candidate | `ModelParameters` | `parameters()` | `parameters()` | `parameters()` | `dynibo_[floating_]parameters_create`, `dynibo_parameters_destroy` |
+| Copy candidate | `ModelParameters` | `clone()`, `copy_from` | `copy()`, `copy_from` | `clone()`, `copy_from` | `dynibo_parameters_clone`, `dynibo_parameters_copy_from` |
+| Read candidate | Pose, axis, inertia | `joint_origin`, `joint_axis`, `link_inertial` | `joint_origin`, `joint_axis`, `link_inertial` | `joint_origin`, `joint_axis`, `link_inertial` | `dynibo_parameters_{joint_origin,joint_axis,link_inertial}` |
+| Edit geometry and inertia | — | `set_joint_origin`, `set_joint_axis`, `set_link_inertial` | `set_joint_origin`, `set_joint_axis`, `set_link_inertial` | `set_joint_origin`, `set_joint_axis`, `set_link_inertial` | `dynibo_parameters_set_{joint_origin,joint_axis,link_inertial}` |
+| Apply parameters | — | `update_parameters`, `try_update_parameters_in_place` | `update_parameters`, `try_update_parameters_in_place` | `update_parameters`, `try_update_parameters_in_place` | `dynibo_[floating_]workspace_{update_parameters,try_update_parameters_in_place}` |
+| Parameter count | `P` | `inertial_parameter_count()` | `.inertial_parameter_count` | `inertial_parameter_count()` | `dynibo_[floating_]robot_inertial_parameter_count`, `dynibo_parameters_inertial_parameter_count` |
+| Export inertias | `P` | `inertial_parameters` | `inertial_parameters(out=)` | `inertial_parameters[_into]` | `dynibo_[floating_]workspace_inertial_parameters`, `dynibo_parameters_inertial_parameters` |
+| Inverse dynamics regressor | `G * P` | `inverse_dynamics_regressor` | `inverse_dynamics_regressor(..., out=)` | `inverse_dynamics_regressor[_into]` | `dynibo_[floating_]inverse_dynamics_regressor` |
 | Fixed base frame | — | `set_base_frame`, `base_frame` | `set_base_frame` | `set_base_frame` | `dynibo_workspace_set_base_frame` |
 | Gravity vector | 3 | `set_gravity`, `gravity_vector` | `set_gravity`, `.gravity_vector` | `set_gravity`, `gravity_vector` | `dynibo_[floating_]workspace_{set_gravity,gravity}` |
 | Single-link FK | 1 pose | `forward_kinematics` | `forward_kinematics` | `forward_kinematics` | `dynibo_[floating_]forward_kinematics` |

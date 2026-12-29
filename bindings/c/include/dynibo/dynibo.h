@@ -141,6 +141,115 @@ DYNIBO_API DyniboStatus dynibo_floating_workspace_gravity(const DyniboFloatingWo
 DYNIBO_API void dynibo_floating_workspace_destroy(DyniboFloatingWorkspace *workspace);
 /**@}*/
 
+
+/** @name Identification and model parameters
+ * Updates affect only the selected workspace. The original model and other
+ * workspaces keep their previous values. Candidates own their data and can
+ * be used across workspaces of the same model load. Serialize edits.
+ * Joint ids are zero-based tree indices including fixed joints, scoped to
+ * one robot like link ids. Joint i connects to link i+1.
+ * P = 10 * link_count, including the root. Each block holds
+ * [m, hx, hy, hz, Ixx, Ixy, Ixz, Iyy, Iyz, Izz] about the link origin.
+ * Output lengths count doubles. All output buffers must have exact sizes.
+ * @{ */
+typedef struct DyniboModelParameters DyniboModelParameters;
+/** Motion type. Continuous joints are represented as revolute joints. */
+typedef enum DyniboJointType {
+    DYNIBO_JOINT_FIXED = 0,
+    DYNIBO_JOINT_REVOLUTE = 1,
+    DYNIBO_JOINT_PRISMATIC = 2
+} DyniboJointType;
+/** Current geometry and the parent and child link indices. */
+typedef struct DyniboJointInfo {
+    /** Borrowed UTF-8 bytes, not NUL-terminated. Valid until robot destruction. */
+    const char *name;
+    size_t name_len;
+    DyniboJointType joint_type;
+    size_t parent;
+    size_t child;
+    /** (size_t)-1 for fixed joints. */
+    size_t dof_index;
+    DyniboPose origin;
+    /** Unit axis, or zeros for fixed joints. */
+    double axis[3];
+} DyniboJointInfo;
+/** Mass in kg, center of mass in metres and inertia in kg m^2. */
+typedef struct DyniboLinkInertial {
+    double mass;
+    double center_of_mass[3];
+    /** Symmetric 3 x 3 tensor about the center of mass, column-major in link axes. */
+    double inertia_at_com[9];
+} DyniboLinkInertial;
+
+/** Parses NUL-terminated UTF-8 URDF text. Writes an owned handle or null on failure. */
+DYNIBO_API DyniboStatus dynibo_robot_from_urdf_str(const char *xml, DyniboRobot **output);
+/** Number of joints including fixed connections. */
+DYNIBO_API size_t dynibo_robot_model_joint_count(const DyniboRobot *robot);
+/** Number P of standard inertial parameters. */
+DYNIBO_API size_t dynibo_robot_inertial_parameter_count(const DyniboRobot *robot);
+/** Looks up a joint by its NUL-terminated UTF-8 name. */
+DYNIBO_API DyniboStatus dynibo_robot_joint_id(const DyniboRobot *robot, const char *name, size_t *output);
+/** Reads topology and the current workspace geometry. */
+DYNIBO_API DyniboStatus dynibo_joint_info(const DyniboRobot *robot, const DyniboWorkspace *workspace, size_t joint, DyniboJointInfo *output);
+/** Copies the current workspace parameters. Destroy with dynibo_parameters_destroy. */
+DYNIBO_API DyniboStatus dynibo_parameters_create(const DyniboRobot *robot, const DyniboWorkspace *workspace, DyniboModelParameters **output);
+/** Applies a candidate, detaching from the shared model on the first update. */
+DYNIBO_API DyniboStatus dynibo_workspace_update_parameters(DyniboWorkspace *workspace, const DyniboModelParameters *parameters);
+/** Fails while shared. After a successful update the workspace is detached. */
+DYNIBO_API DyniboStatus dynibo_workspace_try_update_parameters_in_place(DyniboWorkspace *workspace, const DyniboModelParameters *parameters);
+/** Writes P standard parameters from the current workspace. */
+DYNIBO_API DyniboStatus dynibo_workspace_inertial_parameters(const DyniboWorkspace *workspace, double *output, size_t output_len);
+/** Writes the G x P inverse dynamics regressor, column-major, without external loads. */
+DYNIBO_API DyniboStatus dynibo_inverse_dynamics_regressor(const DyniboRobot *robot, DyniboWorkspace *workspace, const double *q, const double *qd, const double *qdd, size_t joint_count, double *output, size_t output_len);
+
+/** Parses NUL-terminated UTF-8 URDF text. Writes an owned handle or null on failure. */
+DYNIBO_API DyniboStatus dynibo_floating_robot_from_urdf_str(const char *xml, DyniboFloatingRobot **output);
+/** Number of joints including fixed connections. */
+DYNIBO_API size_t dynibo_floating_robot_model_joint_count(const DyniboFloatingRobot *robot);
+/** Number P of standard inertial parameters. */
+DYNIBO_API size_t dynibo_floating_robot_inertial_parameter_count(const DyniboFloatingRobot *robot);
+/** Looks up a joint by its NUL-terminated UTF-8 name. */
+DYNIBO_API DyniboStatus dynibo_floating_robot_joint_id(const DyniboFloatingRobot *robot, const char *name, size_t *output);
+/** Reads topology and the current workspace geometry. */
+DYNIBO_API DyniboStatus dynibo_floating_joint_info(const DyniboFloatingRobot *robot, const DyniboFloatingWorkspace *workspace, size_t joint, DyniboJointInfo *output);
+/** Copies the current workspace parameters. Destroy with dynibo_parameters_destroy. */
+DYNIBO_API DyniboStatus dynibo_floating_parameters_create(const DyniboFloatingRobot *robot, const DyniboFloatingWorkspace *workspace, DyniboModelParameters **output);
+/** Applies a candidate, detaching from the shared model on the first update. */
+DYNIBO_API DyniboStatus dynibo_floating_workspace_update_parameters(DyniboFloatingWorkspace *workspace, const DyniboModelParameters *parameters);
+/** Fails while shared. After a successful update the workspace is detached. */
+DYNIBO_API DyniboStatus dynibo_floating_workspace_try_update_parameters_in_place(DyniboFloatingWorkspace *workspace, const DyniboModelParameters *parameters);
+/** Writes P standard parameters from the current workspace. */
+DYNIBO_API DyniboStatus dynibo_floating_workspace_inertial_parameters(const DyniboFloatingWorkspace *workspace, double *output, size_t output_len);
+/** Writes the G x P inverse dynamics regressor, column-major, without external loads. */
+DYNIBO_API DyniboStatus dynibo_floating_inverse_dynamics_regressor(const DyniboFloatingRobot *robot, DyniboFloatingWorkspace *workspace, const DyniboBaseState *base, const double *q, const double *qd, const double *qdd, size_t joint_count, double *output, size_t output_len);
+
+/** Copies all edits into an independent candidate of the same model scope.
+ * Writes an owned handle or null on failure. Release it with dynibo_parameters_destroy. */
+DYNIBO_API DyniboStatus dynibo_parameters_clone(const DyniboModelParameters *source, DyniboModelParameters **output);
+/** Releases an owned candidate. Null is accepted. */
+DYNIBO_API void dynibo_parameters_destroy(DyniboModelParameters *parameters);
+/** Restores values from another candidate of the same model without allocation. */
+DYNIBO_API DyniboStatus dynibo_parameters_copy_from(DyniboModelParameters *parameters, const DyniboModelParameters *source);
+/** Returns P for this candidate, or zero for null. */
+DYNIBO_API size_t dynibo_parameters_inertial_parameter_count(const DyniboModelParameters *parameters);
+/** Writes P standard parameters without committing the candidate. */
+DYNIBO_API DyniboStatus dynibo_parameters_inertial_parameters(const DyniboModelParameters *parameters, double *output, size_t output_len);
+/** Reads the parent-from-joint pose at zero displacement. */
+DYNIBO_API DyniboStatus dynibo_parameters_joint_origin(const DyniboModelParameters *parameters, size_t joint, DyniboPose *output);
+/** Sets the joint origin, including for fixed joints. Normalizes the quaternion.
+ * A non-finite translation, non-finite squared quaternion norm or squared norm at
+ * most 1e-24 returns DYNIBO_STATUS_INVALID_ARGUMENT. */
+DYNIBO_API DyniboStatus dynibo_parameters_set_joint_origin(DyniboModelParameters *parameters, size_t joint, const DyniboPose *origin);
+/** Writes the normalized joint axis, or zeros for a fixed joint. */
+DYNIBO_API DyniboStatus dynibo_parameters_joint_axis(const DyniboModelParameters *parameters, size_t joint, double output[3]);
+/** Normalizes a nonzero axis. Fixed joints reject writes. */
+DYNIBO_API DyniboStatus dynibo_parameters_set_joint_axis(DyniboModelParameters *parameters, size_t joint, const double axis[3]);
+/** Reads the physical properties of a link, including the root. */
+DYNIBO_API DyniboStatus dynibo_parameters_link_inertial(const DyniboModelParameters *parameters, size_t link, DyniboLinkInertial *output);
+/** Validates the mass, center and tensor before replacing all three together. */
+DYNIBO_API DyniboStatus dynibo_parameters_set_link_inertial(DyniboModelParameters *parameters, size_t link, const DyniboLinkInertial *inertial);
+/**@}*/
+
 /**
  * @name Calculations
  * Fixed functions take `(robot, workspace, ...)`; floating functions take

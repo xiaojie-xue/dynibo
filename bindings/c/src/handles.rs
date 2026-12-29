@@ -1,6 +1,6 @@
 //! Model/workspace ownership, metadata, and reusable load conversion.
 use crate::boundary::{
-    CResult, DyniboStatus, call, core_error, invalid, required_mut, required_ref,
+    CResult, DyniboStatus, call, core_error, create_handle, invalid, required_mut, required_ref,
 };
 use crate::types::{DyniboLoad, DyniboPose, frame_from_pose};
 use dynibo::{FloatingRobot, Frame, IndexedLoad, LinkId, LoadBuffer, Robot, RobotModel};
@@ -125,31 +125,75 @@ fn info(model: &RobotModel) -> CResult<(LinkTable, CString)> {
     Ok((ids, name))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn dynibo_robot_from_urdf(
-    path: *const c_char,
+/// # Safety
+/// A non-null pointer must refer to a readable NUL-terminated string
+/// that remains unchanged for the returned borrow.
+pub(super) unsafe fn utf8<'a>(p: *const c_char, field: &str) -> CResult<&'a str> {
+    if p.is_null() {
+        return Err(invalid(format!("{field} must not be null")));
+    }
+    unsafe { CStr::from_ptr(p) }
+        .to_str()
+        .map_err(|_| invalid(format!("{field} must be valid UTF-8")))
+}
+
+unsafe fn load_fixed(
     output: *mut *mut DyniboRobot,
+    load: impl FnOnce() -> CResult<RobotModel>,
 ) -> DyniboStatus {
-    call(|| {
-        let out = unsafe { required_mut(output, "output") }?;
-        *out = ptr::null_mut();
-        if path.is_null() {
-            return Err(invalid("path must not be null"));
-        }
-        let path = unsafe { CStr::from_ptr(path) }
-            .to_str()
-            .map_err(|_| invalid("path must be valid UTF-8"))?;
-        let inner = RobotModel::from_urdf(path).map_err(core_error)?;
+    let create = || {
+        let inner = load()?;
         let (link_ids, name) = info(&inner)?;
-        *out = Box::into_raw(Box::new(DyniboRobot {
+        Ok(DyniboRobot {
             inner,
             base_frame: Frame::identity(),
             base_frame_version: 0,
             link_ids,
             name,
-        }));
-        Ok(())
-    })
+        })
+    };
+    unsafe { create_handle(output, create) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dynibo_robot_from_urdf(
+    path: *const c_char,
+    output: *mut *mut DyniboRobot,
+) -> DyniboStatus {
+    unsafe {
+        load_fixed(output, || {
+            RobotModel::from_urdf(utf8(path, "path")?).map_err(core_error)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dynibo_robot_from_urdf_str(
+    xml: *const c_char,
+    output: *mut *mut DyniboRobot,
+) -> DyniboStatus {
+    unsafe {
+        load_fixed(output, || {
+            RobotModel::from_urdf_str(utf8(xml, "xml")?).map_err(core_error)
+        })
+    }
+}
+
+unsafe fn load_floating(
+    output: *mut *mut DyniboFloatingRobot,
+    load: impl FnOnce() -> CResult<RobotModel>,
+) -> DyniboStatus {
+    let create = || {
+        let inner = load()?;
+        inner.validate_floating_base().map_err(core_error)?;
+        let (link_ids, name) = info(&inner)?;
+        Ok(DyniboFloatingRobot {
+            inner,
+            link_ids,
+            name,
+        })
+    };
+    unsafe { create_handle(output, create) }
 }
 
 #[unsafe(no_mangle)]
@@ -157,25 +201,23 @@ pub unsafe extern "C" fn dynibo_floating_robot_from_urdf(
     path: *const c_char,
     output: *mut *mut DyniboFloatingRobot,
 ) -> DyniboStatus {
-    call(|| {
-        let out = unsafe { required_mut(output, "output") }?;
-        *out = ptr::null_mut();
-        if path.is_null() {
-            return Err(invalid("path must not be null"));
-        }
-        let path = unsafe { CStr::from_ptr(path) }
-            .to_str()
-            .map_err(|_| invalid("path must be valid UTF-8"))?;
-        let inner = RobotModel::from_urdf(path).map_err(core_error)?;
-        inner.validate_floating_base().map_err(core_error)?;
-        let (link_ids, name) = info(&inner)?;
-        *out = Box::into_raw(Box::new(DyniboFloatingRobot {
-            inner,
-            link_ids,
-            name,
-        }));
-        Ok(())
-    })
+    unsafe {
+        load_floating(output, || {
+            RobotModel::from_urdf(utf8(path, "path")?).map_err(core_error)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dynibo_floating_robot_from_urdf_str(
+    xml: *const c_char,
+    output: *mut *mut DyniboFloatingRobot,
+) -> DyniboStatus {
+    unsafe {
+        load_floating(output, || {
+            RobotModel::from_urdf_str(utf8(xml, "xml")?).map_err(core_error)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -330,12 +372,7 @@ pub unsafe extern "C" fn dynibo_robot_link_id(
     call(|| {
         let robot = unsafe { required_ref(p, "robot") }?;
         let out = unsafe { required_mut(out, "output") }?;
-        if name.is_null() {
-            return Err(invalid("name must not be null"));
-        }
-        let name = unsafe { CStr::from_ptr(name) }
-            .to_str()
-            .map_err(|_| invalid("name must be valid UTF-8"))?;
+        let name = unsafe { utf8(name, "name") }?;
         *out = find_link(
             &robot.link_ids,
             robot.inner.link_id(name).map_err(core_error)?,
@@ -353,12 +390,7 @@ pub unsafe extern "C" fn dynibo_floating_robot_link_id(
     call(|| {
         let robot = unsafe { required_ref(p, "robot") }?;
         let out = unsafe { required_mut(out, "output") }?;
-        if name.is_null() {
-            return Err(invalid("name must not be null"));
-        }
-        let name = unsafe { CStr::from_ptr(name) }
-            .to_str()
-            .map_err(|_| invalid("name must be valid UTF-8"))?;
+        let name = unsafe { utf8(name, "name") }?;
         *out = find_link(
             &robot.link_ids,
             robot.inner.link_id(name).map_err(core_error)?,
