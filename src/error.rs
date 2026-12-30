@@ -124,6 +124,20 @@ pub enum Error {
         /// Final rotation-vector norm, in radians.
         rotation_error: f64,
     },
+    /// Invalid choice of independent coordinates or closure solver options.
+    InvalidReduction(&'static str),
+    /// Singular or ill-conditioned constrained system.
+    ConstraintSingular {
+        /// Failed linear system.
+        operation: &'static str,
+    },
+    /// Newton iteration failed to close the mechanism.
+    ClosureNotConverged {
+        /// Number of attempted updates.
+        iterations: usize,
+        /// Maximum anchor or length error in metres.
+        residual: f64,
+    },
     /// A joint's articulated inertia cannot be inverted by forward dynamics.
     ForwardDynamicsSingularJointInertia {
         /// Zero-based active joint degree-of-freedom index.
@@ -154,7 +168,8 @@ impl Error {
             | Self::InvalidModel(_)
             | Self::UnsupportedJointType { .. }
             | Self::InvalidJointAxis { .. } => ErrorCategory::Model,
-            Self::WrongSliceLength { .. }
+            Self::InvalidReduction(_)
+            | Self::WrongSliceLength { .. }
             | Self::NonFiniteInput { .. }
             | Self::UnknownLink { .. }
             | Self::UnknownJoint { .. }
@@ -166,7 +181,9 @@ impl Error {
             | Self::InvalidBaseState { .. }
             | Self::InvalidIkOptions { .. }
             | Self::NonFiniteIkInput { .. } => ErrorCategory::InvalidInput,
-            Self::IkNumericalFailure { .. }
+            Self::ConstraintSingular { .. }
+            | Self::ClosureNotConverged { .. }
+            | Self::IkNumericalFailure { .. }
             | Self::NumericalFailure { .. }
             | Self::IkJointLimitViolation { .. }
             | Self::IkNotConverged { .. }
@@ -181,6 +198,17 @@ impl fmt::Display for Error {
     /// Formats a human-readable description of the model or calculation error.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidReduction(msg) => write!(f, "invalid reduction: {msg}"),
+            Self::ConstraintSingular { operation } => {
+                write!(f, "singular constraint system in {operation}")
+            }
+            Self::ClosureNotConverged {
+                iterations,
+                residual,
+            } => write!(
+                f,
+                "closure failed after {iterations} iterations (residual {residual:e} m)"
+            ),
             Self::Urdf(error) => write!(f, "failed to parse URDF: {error}"),
             Self::InvalidModel(message) => write!(f, "invalid robot model: {message}"),
             Self::UnsupportedJointType { joint, joint_type } => {

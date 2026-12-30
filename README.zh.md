@@ -83,10 +83,11 @@ Rust、Python、C 和 C++ 接口共用同一套 Rust 核心，便于接入不同
 
 ## 依赖
 
-Rust 核心只有两个直接运行时依赖：
+Rust 核心使用以下三个直接运行时依赖。
 
 - [`nalgebra`](https://nalgebra.rs/) — 线性代数与数值类型
 - [`urdf-rs`](https://github.com/openrr/urdf-rs) — URDF 解析
+- [`RustyXML`](https://crates.io/crates/RustyXML) — 解析闭环约束扩展
 
 Python wheel 已包含原生库，运行时需要 NumPy 1.23 或更高版本。
 
@@ -177,6 +178,10 @@ Rust、Python、C++ 和 C 的完整调用示例见 [`examples/`](examples/) 目�
 Dynibo 支持**固定基座（fixed-base）机器人**和**浮动基座（floating-base）机器人**，
 模型采用运行时尺寸的树状 URDF，支持 revolute、continuous、prismatic 和 fixed 关节。
 无效拓扑、错误输入长度、跨模型句柄和求解失败都会返回结构化错误。
+
+Rust 和 Python 还支持在树形 URDF 中添加球铰和定长约束。调用 `reduced_model` 选择独立关节，
+即可计算闭环运动学、动力学与约束力。完整树接口仍按开链计算。
+参见[并联脚踝示例](examples/python/parallel_ankle.py)和[约束说明](docs/user-guide/robot-model-and-urdf.zh.md)。
 
 ## 测试
 

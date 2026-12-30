@@ -17,6 +17,42 @@ prismatic 关节的位置上下限必须为有限数值，且下限不大于上�
 限制。活动关节的速度上限必须为有限且非负的数值。目前遇到 mimic 约束会返回模型错误，
 避免将从动关节静默当作独立自由度加载。
 
+## 闭环机构
+
+在 URDF 中断开每个环的一处连接，按普通关节写出树，在 `<robot>` 下添加 Dynibo 的
+`<constraint>` 扩展。以下片段取自仓库的并联脚踝示例。两端的 xyz 使用各自 link 的局部坐标，单位 m，默认零。
+
+```xml
+<constraint name="loop_a" type="spherical">
+  <frame_a link="roda" xyz="0 0 -0.2"/>
+  <frame_b link="foot" xyz="0.04 0.035 0"/>
+</constraint>
+```
+
+球铰要求两点重合。定长约束使用 `type="distance"`，还需在约束内添加
+`<distance value="0.2"/>` 指定正长度。固定和浮动基座均支持。普通树方法会保留所有开链坐标，
+请在 Rust 或 Python 中调用 `reduced_model` 创建闭环求解器。C 和 C++ 接口目前仅提供树计算。
+
+```python
+from dynibo import Robot
+
+tree = Robot.from_urdf("examples/data/parallel_ankle.urdf")
+motors = tree.reduced_model(["j_cranka", "j_crankb"])
+q = [0.1, -0.05]
+full = motors.expand_position(q)
+residual = tree.constraint_residual(full)
+torques, reactions = motors.inverse_dynamics_with_reactions(q, [0.1, 0.2], [0.0, 0.3])
+```
+
+独立关节数量应为 `joint_count - constraint_dimension`，顺序按传入名称排列。
+默认用零位开始迭代，后续复用最近成功的完整构型。若零位奇异或有多个装配分支，
+用 `set_seed` 提供接近目标的完整树位置。求解器要求从属雅可比可逆并检查位置限位。
+
+降维逆动力学返回独立坐标上的广义力。求反力时假设从属关节驱动力为零。
+球铰的三个乘子为 A 点在根坐标系下的力，定长乘子乘以 A 减 B 的位置向量才是力。
+`constraint_jacobian` 的形状为约束行数乘以树关节数，不含基座零列。
+浮动基座的降维动力学沿用 `BaseState` 和广义向量前六项约定。
+
 ## 名称与 ID
 
 `Robot.name` 来自 URDF 中的 robot 名称，link 名称也保持不变。可以先解析一次名称，

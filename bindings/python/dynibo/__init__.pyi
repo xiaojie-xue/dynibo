@@ -531,6 +531,22 @@ class Robot:
             SolverError: If the calculation produces a non-finite result.
         """
 
+    @property
+    def constraint_count(self) -> int: ...
+    @property
+    def constraint_dimension(self) -> int: ...
+    def reduced_model(self, independent_joints: Sequence[str]) -> ReducedRobot:
+        """Create an independent local chart in the specified joint order."""
+    def constraint_residual(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def constraint_jacobian(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]:
+        """Root-frame closure Jacobian. Columns are tree joints only."""
+    def constraint_bias(
+        self, q: ArrayLike, qd: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
     def fork(self) -> Robot:
         """Create an independent robot sharing the immutable model with fresh storage.
 
@@ -647,7 +663,11 @@ class Robot:
         """
 
     def jacobian_derivative(
-        self, q: ArrayLike, qd: ArrayLike, target: LinkId | int, out: NDArray[np.float64] | None = None
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        target: LinkId | int,
+        out: NDArray[np.float64] | None = None,
     ) -> NDArray[np.float64]:
         """Compute the time derivative of the `6 x G` geometric Jacobian.
 
@@ -666,7 +686,11 @@ class Robot:
         """
 
     def forward_velocity_kinematics(
-        self, q: ArrayLike, qd: ArrayLike, target: LinkId | int, tool: Pose | None = None
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        target: LinkId | int,
+        tool: Pose | None = None,
     ) -> Twist:
         """Compute world-frame classical velocity of a point rigidly attached to `target`.
 
@@ -945,6 +969,22 @@ class FloatingRobot:
             SolverError: If the calculation produces a non-finite result.
         """
 
+    @property
+    def constraint_count(self) -> int: ...
+    @property
+    def constraint_dimension(self) -> int: ...
+    def reduced_model(self, independent_joints: Sequence[str]) -> ReducedFloatingRobot:
+        """Create an independent local chart in the specified joint order."""
+    def constraint_residual(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def constraint_jacobian(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]:
+        """Root-frame closure Jacobian. Columns are tree joints only."""
+    def constraint_bias(
+        self, q: ArrayLike, qd: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
     def fork(self) -> FloatingRobot:
         """Create an independent floating robot sharing the immutable model.
 
@@ -1026,7 +1066,9 @@ class FloatingRobot:
             `(link_count, 7)`, each row is `[x, y, z, qx, qy, qz, qw]`.
         """
 
-    def forward_kinematics(self, base: BaseState, q: ArrayLike, target: LinkId | int) -> Pose:
+    def forward_kinematics(
+        self, base: BaseState, q: ArrayLike, target: LinkId | int
+    ) -> Pose:
         """Compute the world-frame pose of `target` link.
 
         Args:
@@ -1039,7 +1081,11 @@ class FloatingRobot:
         """
 
     def jacobian(
-        self, base: BaseState, q: ArrayLike, target: LinkId | int, out: NDArray[np.float64] | None = None
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        target: LinkId | int,
+        out: NDArray[np.float64] | None = None,
     ) -> NDArray[np.float64]:
         """Compute the world-frame, target-origin `6 x G` geometric Jacobian.
 
@@ -1083,7 +1129,12 @@ class FloatingRobot:
         """
 
     def forward_velocity_kinematics(
-        self, base: BaseState, q: ArrayLike, qd: ArrayLike, target: LinkId | int, tool: Pose | None = None
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        target: LinkId | int,
+        tool: Pose | None = None,
     ) -> Twist:
         """Compute world-frame classical velocity of a point rigidly attached to `target`.
 
@@ -1099,7 +1150,12 @@ class FloatingRobot:
         """
 
     def forward_acceleration_kinematics(
-        self, base: BaseState, q: ArrayLike, qd: ArrayLike, qdd: ArrayLike, target: LinkId | int
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        target: LinkId | int,
     ) -> Twist:
         """Compute world-frame classical acceleration at the `target` link origin.
 
@@ -1207,7 +1263,11 @@ class FloatingRobot:
         """
 
     def velocity_product_forces(
-        self, base: BaseState, q: ArrayLike, qd: ArrayLike, out: NDArray[np.float64] | None = None
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
     ) -> NDArray[np.float64]:
         """Compute Coriolis and centrifugal generalized forces `C(q, nu) @ nu`.
 
@@ -1222,3 +1282,168 @@ class FloatingRobot:
         Returns:
             1-D `float64` array of length `G` (root wrench then joint forces).
         """
+
+class ReducedRobot:
+    """Closed-loop view created by Robot.reduced_model()."""
+    @property
+    def joint_count(self) -> int: ...
+    @property
+    def generalized_count(self) -> int: ...
+    @property
+    def full_joint_count(self) -> int: ...
+    @property
+    def constraint_dimension(self) -> int: ...
+    @property
+    def independent_indices(self) -> list[int]: ...
+    def set_seed(self, seed: ArrayLike) -> None: ...
+    def set_options(
+        self, max_iterations: int = 40, tolerance: float = 1e-11, max_step: float = 0.4
+    ) -> None: ...
+    def expand_position(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def expand_velocity(
+        self, q: ArrayLike, qd: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def expand_acceleration(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def velocity_map(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def forward_kinematics(self, q: ArrayLike, target: LinkId | int) -> Pose: ...
+    def jacobian(
+        self, q: ArrayLike, target: LinkId | int, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def mass_matrix(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def inverse_dynamics_regressor(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def inverse_dynamics(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def forward_dynamics(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        forces: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def inverse_dynamics_with_reactions(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def constrained_forward_dynamics(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        forces: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+
+class ReducedFloatingRobot:
+    """Closed-loop view created by FloatingRobot.reduced_model()."""
+    @property
+    def joint_count(self) -> int: ...
+    @property
+    def generalized_count(self) -> int: ...
+    @property
+    def full_joint_count(self) -> int: ...
+    @property
+    def constraint_dimension(self) -> int: ...
+    @property
+    def independent_indices(self) -> list[int]: ...
+    def set_seed(self, seed: ArrayLike) -> None: ...
+    def set_options(
+        self, max_iterations: int = 40, tolerance: float = 1e-11, max_step: float = 0.4
+    ) -> None: ...
+    def expand_position(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def expand_velocity(
+        self, q: ArrayLike, qd: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def expand_acceleration(
+        self,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def velocity_map(
+        self, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def forward_kinematics(
+        self, base: BaseState, q: ArrayLike, target: LinkId | int
+    ) -> Pose: ...
+    def jacobian(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        target: LinkId | int,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def mass_matrix(
+        self, base: BaseState, q: ArrayLike, out: NDArray[np.float64] | None = None
+    ) -> NDArray[np.float64]: ...
+    def inverse_dynamics_regressor(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def inverse_dynamics(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def forward_dynamics(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        forces: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+        out: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]: ...
+    def inverse_dynamics_with_reactions(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        qdd: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def constrained_forward_dynamics(
+        self,
+        base: BaseState,
+        q: ArrayLike,
+        qd: ArrayLike,
+        forces: ArrayLike,
+        loads: Sequence[Load] | LoadBuffer | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...

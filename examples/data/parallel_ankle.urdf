@@ -1,0 +1,128 @@
+<robot name="ankle">
+  <link name="shin">
+    <inertial>
+      <mass value="1" />
+      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
+    </inertial>
+  </link>
+  <link name="pitch">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_pitch" type="revolute">
+    <parent link="shin" />
+    <child link="pitch" />
+    <origin xyz="0 0 -0.30" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <link name="foot">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_foot" type="revolute">
+    <parent link="pitch" />
+    <child link="foot" />
+    <origin xyz="0 0 -0.018" />
+    <axis xyz="1 0 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <link name="cranka">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_cranka" type="revolute">
+    <parent link="shin" />
+    <child link="cranka" />
+    <origin xyz="0 0.035 -0.118" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <link name="ua">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_ua" type="revolute">
+    <parent link="cranka" />
+    <child link="ua" />
+    <origin xyz="0.04 0 0" />
+    <axis xyz="1 0 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <link name="roda">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_roda" type="revolute">
+    <parent link="ua" />
+    <child link="roda" />
+    <origin xyz="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <link name="crankb">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_crankb" type="revolute">
+    <parent link="shin" />
+    <child link="crankb" />
+    <origin xyz="0 -0.035 -0.118" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <link name="ub">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_ub" type="revolute">
+    <parent link="crankb" />
+    <child link="ub" />
+    <origin xyz="0.04 0 0" />
+    <axis xyz="1 0 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <link name="rodb">
+    <inertial>
+      <origin xyz="0 0 -0.02" />
+      <mass value="0.2" />
+      <inertia ixx="0.0004" iyy="0.0004" izz="0.0002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="j_rodb" type="revolute">
+    <parent link="ub" />
+    <child link="rodb" />
+    <origin xyz="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2" upper="2" effort="50" velocity="50" />
+  </joint>
+  <constraint name="loop_a" type="spherical">
+    <frame_a link="roda" xyz="0 0 -0.2" />
+    <frame_b link="foot" xyz="0.04 0.035 0" />
+  </constraint>
+  <constraint name="loop_b" type="spherical">
+    <frame_a link="rodb" xyz="0 0 -0.2" />
+    <frame_b link="foot" xyz="0.04 -0.035 0" />
+  </constraint>
+</robot>

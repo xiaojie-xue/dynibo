@@ -410,7 +410,7 @@ impl Model {
     }
 
     #[inline]
-    fn motion_for_joints(
+    pub(in crate::robot) fn motion_for_joints(
         &self,
         q: &[f64],
         qd: &[f64],

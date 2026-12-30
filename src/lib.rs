@@ -59,10 +59,10 @@ pub use nalgebra;
 
 pub use base::BaseState;
 pub use error::{Error, ErrorCategory, Result, UrdfError};
-pub use model::JointType;
+pub use model::{ConstraintKind, JointType};
 pub use robot::{
-    FloatingRobot, FloatingRobotState, INERTIAL_PARAMETERS_PER_LINK, IndexedLoad,
+    ClosureOptions, FloatingRobot, FloatingRobotState, INERTIAL_PARAMETERS_PER_LINK, IndexedLoad,
     InverseKinematicsOptions, JointId, JointInfo, LinkId, LinkInertial, LoadBuffer,
-    ModelParameters, Robot, RobotModel, RobotState,
+    ModelParameters, ReducedRobot, Robot, RobotModel, RobotState,
 };
 pub use spatial::{Frame, Twist, Wrench};

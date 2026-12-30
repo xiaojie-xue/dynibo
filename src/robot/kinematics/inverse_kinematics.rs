@@ -243,7 +243,7 @@ impl Model {
         unreachable!("inverse-kinematics loop always returns")
     }
 
-    fn validate_inverse_kinematics_solution(&self, q: &[f64]) -> Result<()> {
+    pub(in crate::robot) fn validate_inverse_kinematics_solution(&self, q: &[f64]) -> Result<()> {
         for (dof_index, (&joint_index, &position)) in
             self.active_joint_indices.iter().zip(q).enumerate()
         {

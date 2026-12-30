@@ -3,6 +3,8 @@ use nalgebra::Vector3;
 use std::{path::Path, sync::Arc};
 
 mod base_kind;
+mod constraints;
+pub use constraints::{ClosureOptions, ReducedRobot};
 mod dynamics;
 mod kinematics;
 mod loads;

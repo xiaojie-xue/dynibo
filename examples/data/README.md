@@ -19,3 +19,7 @@ license does not replace them.
 G1 has 29 actuated joints. Load it with `FloatingRobot` to add six base velocity
 coordinates (35 generalized velocity/force entries); no floating joint needs to be added
 to the URDF. Franka uses `Robot` with a fixed base and seven joint coordinates.
+
+`parallel_ankle.urdf` is a synthetic Dynibo fixture under the repository MIT
+license. Its eight tree joints and two spherical constraints form a two-DOF
+ankle. Dimensions and inertias are illustrative and do not represent a product.

@@ -337,3 +337,34 @@ fn private_parameter_updates_and_regressors_reuse_all_storage() {
     set_counting(false);
     assert_eq!(allocation_count(), 0);
 }
+
+#[test]
+fn closed_loop_calculations_reuse_all_scratch() -> dynibo::Result<()> {
+    let mut tree = Robot::from_urdf_str(include_str!("../examples/data/parallel_ankle.urdf"))?;
+    let mut r = tree.reduced_model(&["j_cranka", "j_crankb"])?;
+    let mut full = [0.; 8];
+    let mut reactions = [0.; 6];
+    let mut tau = [0.; 2];
+    let mut y = vec![0.; tree.inertial_parameter_count() * 2];
+    let foot = tree.link_id("foot")?;
+    reset_allocation_count();
+    set_counting(true);
+    for sign in [1., -1.] {
+        let x = [0.09 * sign, -0.05];
+        let v = [0.3, -0.1];
+        let a = [-0.6, 0.4];
+        r.expand_position(&x, &mut full)?;
+        tree.constraint_residual(&full, &mut reactions)?;
+        tree.constraint_jacobian(&full, &mut [0.; 48])?;
+        tree.constraint_bias(&full, &[0.; 8], &mut reactions)?;
+        r.jacobian(&x, foot, &mut [0.; 12])?;
+        r.mass_matrix(&x, &mut [0.; 4])?;
+        r.inverse_dynamics_with_reactions(&x, &v, &a, &[], &mut tau, &mut reactions)?;
+        r.forward_dynamics(&x, &v, &tau, &[], &mut [0.; 2])?;
+        r.constrained_forward_dynamics(&x, &v, &[0.; 8], &[], &mut full, &mut reactions)?;
+        r.inverse_dynamics_regressor(&x, &v, &a, &mut y)?;
+    }
+    set_counting(false);
+    assert_eq!(allocation_count(), 0);
+    Ok(())
+}

@@ -97,10 +97,11 @@ integrate Dynibo into projects in different languages.
 
 ## Dependencies
 
-The Rust core has two direct runtime dependencies:
+The Rust core uses three direct runtime dependencies.
 
 - [`nalgebra`](https://nalgebra.rs/) — linear algebra and numerical types
 - [`urdf-rs`](https://github.com/openrr/urdf-rs) — URDF parsing
+- [`RustyXML`](https://crates.io/crates/RustyXML) — loop closure XML extensions
 
 Python wheels bundle the native library and require NumPy 1.23 or newer at runtime.
 
@@ -196,6 +197,12 @@ Dynibo supports both **fixed-base robots** and **floating-base robots**, using
 runtime-sized tree URDFs with revolute, continuous, prismatic, and fixed joints.
 It rejects invalid topology and reports structured errors for
 bad input lengths, model-mismatched handles, and solver failures.
+
+In Rust and Python, add spherical or distance constraints to the tree and call
+`reduced_model` to choose independent joints for closed-loop kinematics, dynamics
+and reactions. The original tree calls remain unconstrained. See the
+[parallel ankle example](examples/python/parallel_ankle.py) and the
+[model guide](docs/user-guide/robot-model-and-urdf.md).
 
 ## Testing
 

@@ -26,6 +26,8 @@ static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
 pub(super) struct Model {
     pub(super) model_id: u64,
     pub(super) name: String,
+    pub(super) constraints: Box<[crate::model::Constraint]>,
+    pub(super) constraint_dimension: usize,
     pub(super) joints: Box<[Joint]>,
     pub(super) links: Box<[Link]>,
     // Compact copies keep names, limits, and other metadata out of
@@ -64,6 +66,8 @@ impl Model {
         Self {
             model_id,
             name: tree.name,
+            constraint_dimension: tree.constraints.iter().map(|c| c.kind.dimension()).sum(),
+            constraints: tree.constraints.into_boxed_slice(),
             joints: tree.joints.into_boxed_slice(),
             links: tree.links.into_boxed_slice(),
             joint_kinematics,
@@ -257,6 +261,24 @@ macro_rules! model_queries {
             /// Returns the robot name declared in the URDF.
             pub fn name(&self) -> &str {
                 &self.model.name
+            }
+
+            /// Number of loop closures, in URDF order.
+            pub fn constraint_count(&self) -> usize {
+                self.model.constraints.len()
+            }
+
+            /// Number of scalar closure equations (not necessarily their rank).
+            pub fn constraint_dimension(&self) -> usize {
+                self.model.constraint_dimension
+            }
+
+            /// Constraint name and kind in file order.
+            pub fn constraint(&self, index: usize) -> Option<(&str, crate::ConstraintKind)> {
+                self.model
+                    .constraints
+                    .get(index)
+                    .map(|c| (c.name.as_str(), c.kind))
             }
 
             /// Finds a model-scoped link identifier by URDF name.

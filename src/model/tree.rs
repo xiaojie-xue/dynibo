@@ -13,6 +13,7 @@ use crate::{Error, Result};
 pub(crate) struct Tree {
     /// Model name supplied by the source description.
     pub name: String,
+    pub constraints: Vec<super::Constraint>,
     /// Joints ordered immediately before their corresponding child links.
     pub joints: Vec<Joint>,
     /// Links in root-first topological order.
@@ -24,13 +25,14 @@ pub(crate) struct Tree {
 
 /// Loads, validates, and converts a URDF file into the format-neutral model.
 pub(crate) fn load_urdf(path: impl AsRef<Path>) -> Result<Tree> {
-    let urdf = urdf_rs::read_file(path)?;
-    convert_urdf(&urdf)
+    parse_urdf(&std::fs::read_to_string(path).map_err(urdf_rs::UrdfError::from)?)
 }
 
 /// Parses in-memory URDF through the same validation and topology conversion as file loading.
 pub(crate) fn parse_urdf(xml: &str) -> Result<Tree> {
-    convert_urdf(&urdf_rs::read_from_string(xml)?)
+    let mut tree = convert_urdf(&urdf_rs::read_from_string(xml)?)?;
+    tree.constraints = super::constraint::parse(xml, &tree.links)?;
+    Ok(tree)
 }
 
 /// Converts a URDF translation and roll-pitch-yaw pose to an isometry.
@@ -122,6 +124,7 @@ fn convert_urdf(robot: &Robot) -> Result<Tree> {
         ));
     }
     Ok(Tree {
+        constraints: Vec::new(),
         name: robot.name.clone(),
         joints,
         links,

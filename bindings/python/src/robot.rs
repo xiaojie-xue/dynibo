@@ -159,6 +159,72 @@ impl PyRobot {
         })
     }
 
+    #[getter]
+    fn constraint_count(&self, py: Python<'_>) -> PyResult<usize> {
+        with_robot(&self.inner, py, |r| Ok(r.constraint_count()))
+    }
+
+    #[getter]
+    fn constraint_dimension(&self, py: Python<'_>) -> PyResult<usize> {
+        with_robot(&self.inner, py, |r| Ok(r.constraint_dimension()))
+    }
+
+    fn reduced_model(
+        &self,
+        py: Python<'_>,
+        independent_joints: Vec<String>,
+    ) -> PyResult<crate::reduced::PyReducedRobot> {
+        with_robot(&self.inner, py, |r| {
+            crate::reduced::PyReducedRobot::create(r, &independent_joints, &self.links)
+        })
+    }
+
+    #[pyo3(signature=(q,out=None))]
+    fn constraint_residual<'py>(
+        &self,
+        py: Python<'py>,
+        q: &Bound<'py, PyAny>,
+        out: Option<Bound<'py, PyArray1<f64>>>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let q = prepare_input(q)?;
+        let output = validate_output(self.constraint_dimension(py)?, out)?;
+        let q = q.into_vec();
+        run_with_output(py, &self.inner, output, |s, y| {
+            s.robot.constraint_residual(&q, y)
+        })
+    }
+
+    #[pyo3(signature=(q,out=None))]
+    fn constraint_jacobian<'py>(
+        &self,
+        py: Python<'py>,
+        q: &Bound<'py, PyAny>,
+        out: Option<Bound<'py, PyArray1<f64>>>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let q = prepare_input(q)?;
+        let output = validate_output(self.constraint_dimension(py)? * self.joint_count, out)?;
+        let q = q.into_vec();
+        run_with_output(py, &self.inner, output, |s, y| {
+            s.robot.constraint_jacobian(&q, y)
+        })
+    }
+
+    #[pyo3(signature=(q,qd,out=None))]
+    fn constraint_bias<'py>(
+        &self,
+        py: Python<'py>,
+        q: &Bound<'py, PyAny>,
+        qd: &Bound<'py, PyAny>,
+        out: Option<Bound<'py, PyArray1<f64>>>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let (q, v) = (prepare_input(q)?, prepare_input(qd)?);
+        let output = validate_output(self.constraint_dimension(py)?, out)?;
+        let (q, v) = (q.into_vec(), v.into_vec());
+        run_with_output(py, &self.inner, output, |s, y| {
+            s.robot.constraint_bias(&q, &v, y)
+        })
+    }
+
     fn fork(&self, py: Python<'_>) -> PyResult<Self> {
         with_robot(&self.inner, py, |robot| {
             Ok(Self {
